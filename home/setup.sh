@@ -72,9 +72,11 @@ UNIT
   # علشان تلف حتى لو محدش عامل تسجيل دخول على الكمبيوتر
   loginctl enable-linger "$USER" 2>/dev/null || sudo loginctl enable-linger "$USER" 2>/dev/null || true
   MODE=systemd
-else
-  ( crontab -l 2>/dev/null | grep -v 'price-radar/run.sh'; echo "7,37 * * * * $DIR/run.sh >/dev/null 2>&1" ) | crontab -
+elif command -v crontab >/dev/null; then
+  ( crontab -l 2>/dev/null | grep -v 'price-radar/run.sh' || true; echo "7,37 * * * * $DIR/run.sh >/dev/null 2>&1" ) | crontab -
   MODE=cron
+else
+  die "الكمبيوتر ده مفيهوش systemd ولا cron علشان اللفّة تشتغل لوحدها. ابعتلي صورة من الشاشة دي."
 fi
 
 say "بعمل أول لفّة دلوقتي (بتاخد دقيقة أو اتنين)…"
