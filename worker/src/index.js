@@ -11,6 +11,9 @@ const KEEP_ITEM_MS = 12 * 3600e3;    // العرض بيفضل ظاهر 12 ساع
 const PEER_MS = 36 * 3600e3;         // سعر الموقع التاني بيتحسب لو شفناه في آخر 36 ساعة
 const MAX_PRODUCTS_PER_CAT = 1500;
 const MAX_WATCH = 20;
+// لو موقع منع لفّتين ورا بعض بنسيبه يرتاح (منطلبش منه حاجة خالص): ساعة، وبعدين ساعتين، وبعدين 4 ساعات بالكتير. أول ما يتقرى تاني العدّاد بيتصفّر
+const restMs = fails => fails >= 2 ? Math.min(3600e3 * 2 ** (fails - 2), 4 * 3600e3) : 0;
+const restUntil = s => s && !s.ok && s.fails >= 2 ? s.at + restMs(s.fails) : 0;
 const CAT_NAMES = Object.fromEntries(CATEGORIES);
 CAT_NAMES.want = 'كلماتك';
 
@@ -74,11 +77,11 @@ export class Radar extends DurableObject {
   // src: 'home' (كمبيوتر البيت) أو 'github'. لو كمبيوتر البيت لفّ في آخر 90 دقيقة، لفّة GitHub بتقف (هي احتياطي بس لما الكمبيوتر يبقى مقفول)
   // جدول GitHub بيخبّط كل 10 دقايق (لأنه بيتأخر وساعات بيفوّت)، بس اللفّة بتحصل بس لو آخر لفّة عدّى عليها 25 دقيقة.
   // force: لفّة بإيدك (run-now أو زرار GitHub). check: سؤال بس «فيه لفّة ولا لأ؟» من غير ما الدور يتحرك
-  plan(src = 'github', { force = false, check = false } = {}) {
+  plan(src = 'github', { force = false, check = false, now = Date.now() } = {}) {
     const { settings: s0, state: st0, watch: w0 } = this.getMany(['settings', 'state', 'watch']);
     const settings = mergeSettings(s0), state = st0 || {}, watch = w0 || [];
-    if (src === 'github' && state.lastHome && Date.now() - state.lastHome < 90 * 60e3) return { skip: true, reason: 'كمبيوتر البيت شغال' };
-    if (src === 'github' && !force && state.lastRun && Date.now() - state.lastRun.at < 25 * 60e3) return { skip: true, reason: 'آخر لفّة كانت من أقل من 25 دقيقة' };
+    if (src === 'github' && state.lastHome && now - state.lastHome < 90 * 60e3) return { skip: true, reason: 'كمبيوتر البيت شغال' };
+    if (src === 'github' && !force && state.lastRun && now - state.lastRun.at < 25 * 60e3) return { skip: true, reason: 'آخر لفّة كانت من أقل من 25 دقيقة' };
     if (check) return { skip: false };
     state.rot = state.rot || 0; state.qi = state.qi || {}; state.wi = state.wi || 0;
     const on = CATEGORIES.map(c => c[0]).filter(c => settings.cats[c].on);
@@ -99,8 +102,8 @@ export class Radar extends DurableObject {
       const S = b.sumDay === today ? p.S : computeSummary(p.h, today);
       if ((S && S.n >= 3) || p.tr != null) summaries[pid] = { n: S?.n || 0, avg: S?.avg || 0, tr: p.tr ?? null };
     }
-    const sites = Object.keys(SITE_NAMES).filter(k => settings.sites[k]);
-    return { jobs, sites, minDisc: settings.minDisc, summaries, watch: watch.filter(w => SITE_NAMES[w.site]).map(w => ({ id: w.id, url: w.url, site: w.site })) };
+    const sites = Object.keys(SITE_NAMES).filter(k => settings.sites[k] && now >= restUntil((state.sites || {})[k]));
+    return { jobs, sites, minDisc: settings.minDisc, summaries, watch: watch.filter(w => sites.includes(w.site)).map(w => ({ id: w.id, url: w.url, site: w.site })) };
   }
 
   // ---------- نتايج اللفّة ----------
@@ -213,7 +216,7 @@ export class Radar extends DurableObject {
     for (const [sid, st] of Object.entries(R.status || {})) {
       if (!SITE_NAMES[sid]) continue;
       const prev = state.sites[sid] || {};
-      state.sites[sid] = { ok: !!st.ok, at: now, reason: st.reason || null, pages: st.pages || 0, items: st.items || 0, lastOk: st.ok && st.items ? now : prev.lastOk || null };
+      state.sites[sid] = { ok: !!st.ok, at: now, reason: st.reason || null, pages: st.pages || 0, items: st.items || 0, lastOk: st.ok && st.items ? now : prev.lastOk || null, fails: st.ok ? 0 : (prev.fails || 0) + 1 };
     }
     if (src === 'home') state.lastHome = now;
     state.lastRun = { at: now, src, took: Math.round(((R.finishedAt || now) - (R.startedAt || now)) / 1000), jobs: (R.jobs || []).map(j => ({ cat: j.cat, q: j.q })), counts, sent };
@@ -225,15 +228,20 @@ export class Radar extends DurableObject {
   }
 
   // ---------- الأداة ----------
-  app() {
+  app(now = Date.now()) {
     const K = this.getMany(['settings', 'state', 'snap', 'watch', 'subs']);
     const settings = mergeSettings(K.settings), state = K.state || {}, snap = K.snap || {};
     const items = Object.values(snap).filter(it => settings.sites[it.site]);
     const stats = { hot: 0, good: 0, ign: 0 };
     for (const it of items) stats[it.v]++;
     const tracked = Object.values(state.tracked || {}).reduce((s, x) => s + x, 0);
-    const sites = Object.fromEntries(Object.entries(state.sites || {}).filter(([k]) => SITE_NAMES[k]));
-    return { now: Date.now(), settings, items, stats, lastRun: state.lastRun || null, sites, watch: (K.watch || []).filter(w => SITE_NAMES[w.site]), tracked, subs: (K.subs || []).length, queued: (state.queue || []).length };
+    const sites = Object.fromEntries(Object.entries(state.sites || {}).filter(([k]) => SITE_NAMES[k]).map(([k, s]) => {
+      const r = restUntil(s);
+      if (r <= now) return [k, s];
+      const p = cairoParts(r), h = p.hour % 12 || 12;
+      return [k, { ...s, reason: `${s.reason || 'منع'} — بنسيبه يرتاح لحد الساعة ${h}:${String(p.minute).padStart(2, '0')} ${p.hour < 12 ? 'الصبح' : 'بالليل'} ونرجعله لوحدنا` }];
+    }));
+    return { now, settings, items, stats, lastRun: state.lastRun || null, sites, watch: (K.watch || []).filter(w => SITE_NAMES[w.site]), tracked, subs: (K.subs || []).length, queued: (state.queue || []).length };
   }
   saveSettings(b) {
     const s = mergeSettings(b);
@@ -326,7 +334,7 @@ export default {
       else if (auth.startsWith('Secret ') && env.RUN_SECRET) { ok = same(auth.slice(7), env.RUN_SECRET); src = 'home'; }
       if (!ok) return json({ ok: false, error: 'unauthorized' }, 401);
       if (path === '/api/run/page') return getSitePage(url.searchParams.get('u') || '');
-      if (path === '/api/run/plan') return json(await db.plan(src, { force: url.searchParams.get('force') === '1', check: url.searchParams.get('check') === '1' }));
+      if (path === '/api/run/plan') return json(await db.plan(src, { force: url.searchParams.get('force') === '1', check: url.searchParams.get('check') === '1', now: (env.PUSH_TEST && +url.searchParams.get('now')) || Date.now() }));   // now للاختبار بس
       if (path === '/api/run/report' && req.method === 'POST') return json(await db.report(await req.json(), url.origin, src));
       if (path === '/api/run/viewkey' && req.method === 'POST') return json(await db.viewKey());
       return json({ ok: false }, 404);
@@ -335,7 +343,7 @@ export default {
     if (path.startsWith('/api/')) {
       const view = !full && key && await db.checkView(key);
       if (!full && !view) return json({ ok: false, error: 'المفتاح غلط' }, 401);
-      if (path === '/api/app' && req.method === 'GET') return json({ ok: true, vapid: env.VAPID_PUB || null, readOnly: !full, ...(await db.app()) });
+      if (path === '/api/app' && req.method === 'GET') return json({ ok: true, vapid: env.VAPID_PUB || null, readOnly: !full, ...(await db.app((env.PUSH_TEST && +url.searchParams.get('now')) || Date.now())) });   // now للاختبار بس
       if (!full || req.method !== 'POST') return json({ ok: false, error: 'مش مسموح' }, 403);
       const b = await req.json().catch(() => ({}));
       if (path === '/api/settings') return json(await db.saveSettings(b));

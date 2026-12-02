@@ -186,6 +186,17 @@ await step('حالة المواقع وآخر لفّة بتظهر في الأدا
   assert.equal(A.sites.amazon.ok, true);
   assert.equal(A.sites.jumia, undefined);
   assert.ok(A.items.every(i => i.site !== 'jumia'));
+  // منع مرتين ورا بعض → نون بيرتاح ساعة (منطلبش منه حاجة)، وبعدين بنرجعله لوحدنا
+  assert.deepEqual((await run('/api/run/plan?now=' + at(6, 10, 20))).sites, ['amazon', 'noon']);
+  await report(at(6, 10, 30), [], { status: { amazon: { ok: true, pages: 2, items: 60 }, noon: { ok: false, pages: 0, items: 0, reason: 'الموقع منع (HTTP 503)' } } });
+  assert.deepEqual((await run('/api/run/plan?now=' + at(6, 11))).sites, ['amazon']);
+  assert.equal((await (await fetch(BASE + '/api/app?k=' + APP_KEY + '&now=' + at(6, 11))).json()).sites.noon.reason, 'الموقع منع (HTTP 503) — بنسيبه يرتاح لحد الساعة 11:30 الصبح ونرجعله لوحدنا');
+  assert.deepEqual((await run('/api/run/plan?now=' + at(6, 11, 31))).sites, ['amazon', 'noon']);
+  await report(at(6, 11, 40), [], { status: { amazon: { ok: true, pages: 2, items: 60 }, noon: { ok: false, pages: 0, items: 0, reason: 'الموقع منع (HTTP 503)' } } });
+  assert.deepEqual((await run('/api/run/plan?now=' + at(6, 13))).sites, ['amazon']);          // المرة التالتة: ساعتين
+  assert.deepEqual((await run('/api/run/plan?now=' + at(6, 13, 41))).sites, ['amazon', 'noon']);
+  await report(at(6, 13, 50), [], { status: { amazon: { ok: true, pages: 2, items: 60 }, noon: { ok: true, pages: 2, items: 60 } } });
+  assert.equal((await app('/api/app')).sites.noon.fails, 0);
   assert.ok(A.lastRun.at > 0);
   assert.ok(A.tracked >= 7);
 });
