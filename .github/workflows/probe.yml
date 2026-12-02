@@ -8,7 +8,7 @@ on:
         default: 'سماعات سوني'
   push:
     branches: [main]
-    paths: ['.github/workflows/probe.yml', 'scraper/probe.js']
+    paths: ['.github/workflows/probe.yml', 'scraper/probe.js', 'scraper/probe2.js']
 permissions:
   contents: read
 jobs:
@@ -26,6 +26,8 @@ jobs:
       - run: npm install --no-audit --no-fund
         working-directory: scraper
       - run: npx playwright install --with-deps chromium
+        working-directory: scraper
+      - run: node probe2.js
         working-directory: scraper
       - run: node probe.js
         working-directory: scraper
