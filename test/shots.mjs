@@ -19,10 +19,12 @@ const files = [];
 for (const theme of ['light', 'dark']) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ar-EG', timezoneId: 'Africa/Cairo', colorScheme: theme, permissions: ['notifications'] });
   if (process.env.DEMO_IMAGES) await ctx.route(/img\.example/, r => { const c = (r.request().url().match(/\/(\w+)\.png/) || [])[1]; return r.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#fff"/><text x="200" y="190" font-size="150" text-anchor="middle">${EMOJI[c] || '📦'}</text></svg>` }); });
+  // المتصفح اللي بيصوّر مبيدعمش الإشعارات، فبنخليه يبان زي موبايل لسه فاتح الأداة لأول مرة (الإشعارات لسه متطلبتش)
+  await ctx.addInitScript(() => { try { Object.defineProperty(Notification, 'permission', { get: () => 'default' }); } catch (e) {} });
   const page = await ctx.newPage();
   const shot = async name => { const f = `${OUT}/${theme}-${name}.png`; await page.waitForTimeout(700); await page.screenshot({ path: f }); files.push(f); };
   await page.goto(BASE + '/?k=' + encodeURIComponent(KEY), { waitUntil: 'networkidle' });
-  await page.waitForSelector('.stat');
+  await page.waitForSelector('.stat'); await page.waitForTimeout(1500);
   await shot('1-deals');
   await page.click('[data-tab="good"]'); await shot('2-good');
   const det = await page.$('details.ignored');

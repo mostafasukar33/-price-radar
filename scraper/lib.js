@@ -40,7 +40,7 @@ export async function loadInto(context, url, html) {
 // الصفحة: طلب + قراية + كشف المنع
 export async function getPage(context, url, site) {
   const r = await fetchHtml(url);
-  if (!r.status) return { ok: false, blocked: true, reason: 'الموقع مردّش (' + r.error + ')' };
+  if (!r.status) return { ok: false, blocked: true, reason: /timeout|abort/i.test(r.error) ? 'الموقع مردّش خالص (بيقفل الطلب من غير رد)' : 'الموقع مردّش (' + r.error + ')' };
   if (r.status === 403 || r.status === 429 || r.status === 503) return { ok: false, blocked: true, reason: 'الموقع منع (HTTP ' + r.status + ')', status: r.status };
   const page = await loadInto(context, r.finalUrl || url, r.html);
   const reason = await site.detectBlock(page, r.status);
