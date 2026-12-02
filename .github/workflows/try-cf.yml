@@ -1,4 +1,5 @@
 # تجربة مؤقتة: هل المواقع بتفتح من سيرفرات كلاود فلير؟ (بتنادي سيرفر تجربة مؤقت بيقرا 3 عناوين ثابتة)
+# (تشغيل تاني: عدّ المنتجات في الصفحة)
 name: try-cf
 on:
   push:
@@ -12,6 +13,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: |
-          for i in 1 2 3; do
+          for i in 1 2; do
             echo "== محاولة $i"; curl -s -m 90 https://radar-probe-tmp.mostafasukar33.workers.dev/; echo; sleep 20
           done
