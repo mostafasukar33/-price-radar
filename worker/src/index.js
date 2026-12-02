@@ -72,10 +72,14 @@ export class Radar extends DurableObject {
 
   // ---------- خطة اللفّة ----------
   // src: 'home' (كمبيوتر البيت) أو 'github'. لو كمبيوتر البيت لفّ في آخر 90 دقيقة، لفّة GitHub بتقف (هي احتياطي بس لما الكمبيوتر يبقى مقفول)
-  plan(src = 'github') {
+  // جدول GitHub بيخبّط كل 10 دقايق (لأنه بيتأخر وساعات بيفوّت)، بس اللفّة بتحصل بس لو آخر لفّة عدّى عليها 25 دقيقة.
+  // force: لفّة بإيدك (run-now أو زرار GitHub). check: سؤال بس «فيه لفّة ولا لأ؟» من غير ما الدور يتحرك
+  plan(src = 'github', { force = false, check = false } = {}) {
     const { settings: s0, state: st0, watch: w0 } = this.getMany(['settings', 'state', 'watch']);
     const settings = mergeSettings(s0), state = st0 || {}, watch = w0 || [];
     if (src === 'github' && state.lastHome && Date.now() - state.lastHome < 90 * 60e3) return { skip: true, reason: 'كمبيوتر البيت شغال' };
+    if (src === 'github' && !force && state.lastRun && Date.now() - state.lastRun.at < 25 * 60e3) return { skip: true, reason: 'آخر لفّة كانت من أقل من 25 دقيقة' };
+    if (check) return { skip: false };
     state.rot = state.rot || 0; state.qi = state.qi || {}; state.wi = state.wi || 0;
     const on = CATEGORIES.map(c => c[0]).filter(c => settings.cats[c].on);
     const jobs = [];
@@ -322,7 +326,7 @@ export default {
       else if (auth.startsWith('Secret ') && env.RUN_SECRET) { ok = same(auth.slice(7), env.RUN_SECRET); src = 'home'; }
       if (!ok) return json({ ok: false, error: 'unauthorized' }, 401);
       if (path === '/api/run/page') return getSitePage(url.searchParams.get('u') || '');
-      if (path === '/api/run/plan') return json(await db.plan(src));
+      if (path === '/api/run/plan') return json(await db.plan(src, { force: url.searchParams.get('force') === '1', check: url.searchParams.get('check') === '1' }));
       if (path === '/api/run/report' && req.method === 'POST') return json(await db.report(await req.json(), url.origin, src));
       if (path === '/api/run/viewkey' && req.method === 'POST') return json(await db.viewKey());
       return json({ ok: false }, 404);

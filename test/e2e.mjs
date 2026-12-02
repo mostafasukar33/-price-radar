@@ -54,9 +54,10 @@ const pushServer = createServer((req, res) => {
 
 // الـ Worker
 const persist = mkdtempSync(join(tmpdir(), 'radar-'));
-const wr = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', persist, '--var', `VAPID_PUB:${VAPID_PUB}`, '--show-interactive-dev-session=false'], { cwd: join(ROOT, 'worker'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CLOUDFLARE_API_TOKEN: '', WRANGLER_SEND_METRICS: 'false' } });
+const wr = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', persist, '--var', `VAPID_PUB:${VAPID_PUB}`, '--show-interactive-dev-session=false'], { cwd: join(ROOT, 'worker'), detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CLOUDFLARE_API_TOKEN: '', WRANGLER_SEND_METRICS: 'false' } });
 let wlog = ''; wr.stdout.on('data', d => wlog += d); wr.stderr.on('data', d => wlog += d);
-const stop = () => { try { wr.kill('SIGTERM'); } catch (e) {} pushServer.close(); };
+// بنقفل السيرفر بكل اللي تحته (من غير كده بيفضل شغال ويرد على التجربة الجاية بالكود القديم)
+const stop = () => { try { process.kill(-wr.pid, 'SIGTERM'); } catch (e) { try { wr.kill('SIGTERM'); } catch (e2) {} } pushServer.close(); };
 process.on('exit', stop);
 for (let i = 0; ; i++) {
   try { const r = await fetch(BASE + '/'); if (r.ok) break; } catch (e) {}

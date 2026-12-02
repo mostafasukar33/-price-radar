@@ -54,7 +54,7 @@ function clean(site, cat, q, p) {
 
 const plan = DRY
   ? { jobs: [{ cat: 'audio', q: process.env.PROBE_QUERY || 'سماعات سوني' }], sites: ['amazon', 'noon'], watch: [], summaries: {}, minDisc: 15 }
-  : await api('/api/run/plan');
+  : await api('/api/run/plan' + (process.env.GITHUB_EVENT_NAME && process.env.GITHUB_EVENT_NAME !== 'schedule' ? '?force=1' : ''));   // بإيدك = تلف على طول
 if (plan.skip) { console.log('مفيش لفّة من هنا: ' + plan.reason); process.exit(0); }
 console.log(`الخطة: ${plan.jobs.map(j => j.cat + ' «' + j.q + '»').join('، ')} — المواقع: ${plan.sites.join('، ')} — بتابع ${plan.watch.length}`);
 

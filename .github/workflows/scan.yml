@@ -1,9 +1,9 @@
-# اللفّة: كل نص ساعة (الدقيقة 7 و37 علشان منبقاش مع زحمة أول الساعة)
+# اللفّة: كل نص ساعة. جدول GitHub بيتأخر وساعات بيفوّت، فهو بيخبّط كل 10 دقايق (7، 17، 27...) والـ Worker بيقول «لفّ» بس لو آخر لفّة عدّى عليها 25 دقيقة
 # بتاخد الخطة من الـ Worker وتقرا المواقع بهدوء وتبعت النتايج في طلب واحد. مفيش أي سر متخزن: الـ Worker بيتأكد منها بتوكن OIDC من GitHub
 name: scan
 on:
   schedule:
-    - cron: '7,37 * * * *'
+    - cron: '7,17,27,37,47,57 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -23,23 +23,41 @@ jobs:
       TZ: Africa/Cairo
       WORKER: https://price-radar.mostafasukar33.workers.dev
     steps:
+      # سؤال سريع قبل أي تحميل: فيه لفّة دلوقتي؟ (لو السؤال نفسه فشل بنلف عادي)
+      - name: فيه لفّة؟
+        id: check
+        run: |
+          go=yes
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            T=$(curl -s -m 20 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=price-radar" | jq -r '.value // empty')
+            R=$(curl -s -m 20 -H "Authorization: Bearer $T" "$WORKER/api/run/plan?check=1" || true)
+            echo "$R"
+            [ "$(echo "$R" | jq -r '.skip // false' 2>/dev/null)" = "true" ] && go=no
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        if: steps.check.outputs.go == 'yes'
       - uses: actions/setup-node@v4
+        if: steps.check.outputs.go == 'yes'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: scraper/package-lock.json
       - run: npm ci --no-audit --no-fund
+        if: steps.check.outputs.go == 'yes'
         working-directory: scraper
       - uses: actions/cache@v4
+        if: steps.check.outputs.go == 'yes'
         with:
           path: ~/.cache/ms-playwright
           key: playwright-1.63.0-${{ runner.os }}
       - run: npx playwright install --with-deps chromium
+        if: steps.check.outputs.go == 'yes'
         working-directory: scraper
       - run: node scan.js
+        if: steps.check.outputs.go == 'yes'
         working-directory: scraper
-      # GitHub بيوقف الجدول لو الريبو فضل 60 يوم من غير نشاط: مرتين في اليوم بنفكّره إنه شغال
+      # GitHub بيوقف الجدول لو الريبو فضل 60 يوم من غير نشاط: الساعة 4 الصبح بنفكّره إنه شغال
       - name: keepalive
         if: always()
         env:

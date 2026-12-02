@@ -19,7 +19,7 @@
 | الحتة | فين | بتعمل إيه |
 |---|---|---|
 | اللفّة | `scraper/scan.js` + `scraper/lib.js` + `scraper/sites/{amazon,noon}.js` | بتاخد الخطة من الـ Worker، تطلب صفحات البحث بهدوء (6–10 ثواني بين الطلبات) **عن طريق الـ Worker** (`/api/run/page`)، تقراها جوه Chromium (Playwright، الجافاسكريبت بتاع المواقع مقفول)، وتبعت كل النتايج في طلب واحد |
-| الجدول | `.github/workflows/scan.yml` | كل نص ساعة على الدقيقة 7 و37، و workflow_dispatch، أو لما `.github/run-now` يتغير. فيه keepalive علشان GitHub ميوقفش الجدول بعد 60 يوم |
+| الجدول | `.github/workflows/scan.yml` | جدول GitHub بيتأخر وبيفوّت، فهو بيخبّط كل 10 دقايق (7، 17، 27...) وبيسأل الـ Worker الأول (`plan?check=1`): اللفّة بتحصل بس لو آخر لفّة عدّى عليها 25 دقيقة (يعني كل نص ساعة تقريباً). workflow_dispatch أو تغيير `.github/run-now` = لفّة على طول (`force=1`). فيه keepalive علشان GitHub ميوقفش الجدول بعد 60 يوم |
 | التجربة | `.github/workflows/probe.yml` | بتقرا من المواقع (بنفس طريق اللفّة) وتطبع النتيجة من غير ما تبعت حاجة (`DRY=1`) |
 | الصور | `.github/workflows/shots.yml` + `test/shots.mjs` | بتصوّر الشاشات الحقيقية من اللينك المنشور (الصور بتتطبع base64 في السجل علشان تتقري بـ `gh api .../jobs/{id}/logs`) |
 | الحكم على العرض | `shared/judge.js` | بالأرقام بس. مشترك بين اللفّة والـ Worker |
