@@ -59,7 +59,7 @@ async function load() {
 // ---------- الشاشة الرئيسية ----------
 function render() {
   const lr = D.lastRun;
-  $('#lastRun').textContent = lr ? `آخر لفّة ${ago(lr.at)}` : 'أول لفّة لسه مجتش';
+  $('#lastRun').textContent = lr ? `آخر لفّة ${ago(lr.at)}${lr.src === 'home' ? ' · من كمبيوتر البيت 🏠' : ''}` : 'أول لفّة لسه مجتش';
   $('#stats').innerHTML = `
     <div class="stat hot"><b>${D.stats.hot}</b><span>🔥 لقطات</span></div>
     <div class="stat good"><b>${D.stats.good}</b><span>✅ عروض كويسة</span></div>

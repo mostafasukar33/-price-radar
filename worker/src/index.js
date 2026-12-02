@@ -41,9 +41,11 @@ export class Radar extends DurableObject {
   putHist(cat, v) { this.sql.exec('INSERT OR REPLACE INTO hist VALUES (?, ?)', cat, JSON.stringify(v)); }
 
   // ---------- خطة اللفّة ----------
-  plan() {
+  // src: 'home' (كمبيوتر البيت) أو 'github'. لو كمبيوتر البيت لفّ في آخر 90 دقيقة، لفّة GitHub بتقف (هي احتياطي بس لما الكمبيوتر يبقى مقفول)
+  plan(src = 'github') {
     const { settings: s0, state: st0, watch: w0 } = this.getMany(['settings', 'state', 'watch']);
     const settings = mergeSettings(s0), state = st0 || {}, watch = w0 || [];
+    if (src === 'github' && state.lastHome && Date.now() - state.lastHome < 90 * 60e3) return { skip: true, reason: 'كمبيوتر البيت شغال' };
     state.rot = state.rot || 0; state.qi = state.qi || {}; state.wi = state.wi || 0;
     const on = CATEGORIES.map(c => c[0]).filter(c => settings.cats[c].on);
     const jobs = [];
@@ -68,7 +70,7 @@ export class Radar extends DurableObject {
   }
 
   // ---------- نتايج اللفّة ----------
-  async report(R, origin) {
+  async report(R, origin, src = 'github') {
     const now = (this.env.PUSH_TEST && R.now) || Date.now(), today = cairoDay(now), hour = cairoParts(now).hour;   // R.now للاختبار بس
     const K = this.getMany(['settings', 'state', 'snap', 'notified', 'watch', 'subs']);
     const settings = mergeSettings(K.settings), state = K.state || {}, snap = K.snap || {}, notified = K.notified || {};
@@ -177,7 +179,8 @@ export class Radar extends DurableObject {
       const prev = state.sites[sid] || {};
       state.sites[sid] = { ok: !!st.ok, at: now, reason: st.reason || null, pages: st.pages || 0, items: st.items || 0, lastOk: st.ok && st.items ? now : prev.lastOk || null };
     }
-    state.lastRun = { at: now, took: Math.round(((R.finishedAt || now) - (R.startedAt || now)) / 1000), jobs: (R.jobs || []).map(j => ({ cat: j.cat, q: j.q })), counts, sent };
+    if (src === 'home') state.lastHome = now;
+    state.lastRun = { at: now, src, took: Math.round(((R.finishedAt || now) - (R.startedAt || now)) / 1000), jobs: (R.jobs || []).map(j => ({ cat: j.cat, q: j.q })), counts, sent };
     this.put('state', state);
     this.put('snap', snap);
     if (toSend.length) this.put('notified', notified);
@@ -281,12 +284,12 @@ export default {
     // اللفّة (GitHub Actions)
     if (path.startsWith('/api/run/')) {
       const auth = req.headers.get('authorization') || '';
-      let ok = false;
+      let ok = false, src = 'github';
       if (auth.startsWith('Bearer ')) ok = !!(await verifyOidc(auth.slice(7), env, path === '/api/run/viewkey' ? ['shots.yml'] : ['scan.yml']));
-      else if (auth.startsWith('Secret ') && env.RUN_SECRET) ok = same(auth.slice(7), env.RUN_SECRET);
+      else if (auth.startsWith('Secret ') && env.RUN_SECRET) { ok = same(auth.slice(7), env.RUN_SECRET); src = 'home'; }
       if (!ok) return json({ ok: false, error: 'unauthorized' }, 401);
-      if (path === '/api/run/plan') return json(await db.plan());
-      if (path === '/api/run/report' && req.method === 'POST') return json(await db.report(await req.json(), url.origin));
+      if (path === '/api/run/plan') return json(await db.plan(src));
+      if (path === '/api/run/report' && req.method === 'POST') return json(await db.report(await req.json(), url.origin, src));
       if (path === '/api/run/viewkey' && req.method === 'POST') return json(await db.viewKey());
       return json({ ok: false }, 404);
     }
