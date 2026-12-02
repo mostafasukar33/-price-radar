@@ -34,7 +34,22 @@ async function api(path, body) {
 }
 
 async function load() {
-  if (!K) { $('#main').innerHTML = `<div class="empty"><div class="big">🔑</div><p><b>اللينك ناقص المفتاح.</b></p><p>افتح اللينك اللي اتبعتلك بالظبط (آخره ?k=…).</p></div>`; $('#lastRun').textContent = ''; return; }
+  if (!K) {
+    // لو الأيقونة اتفتحت من غير المفتاح: يلزق اللينك مرة واحدة ويتحفظ على الموبايل
+    $('#main').innerHTML = `<form class="form" id="kform"><div style="text-align:center;font-size:34px">🔑</div>
+      <h3 style="text-align:center">ألزق اللينك اللي اتبعتلك هنا مرة واحدة بس</h3>
+      <label class="field"><input type="text" id="kin" placeholder="https://price-radar…/?k=…" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></label>
+      <button class="btn">افتح</button><div class="err" id="kerr"></div></form>`;
+    $('#lastRun').textContent = '';
+    $('#kform').onsubmit = e => {
+      e.preventDefault();
+      const v = $('#kin').value.trim(), m = v.match(/[?&]k=([^&#\s]+)/), k = m ? decodeURIComponent(m[1]) : (/^[\w-]{10,}$/.test(v) ? v : '');
+      if (!k) { $('#kerr').textContent = 'ده مش اللينك، ألزق اللينك كله'; return; }
+      try { localStorage.setItem('k', k); } catch (x) {}
+      location.replace('/?k=' + encodeURIComponent(k));
+    };
+    return;
+  }
   const j = await api('/api/app');
   if (!j.ok) { $('#view').innerHTML = `<div class="empty"><div class="big">⚠️</div><p>${esc(j.error || 'حصلت مشكلة، جرّب تاني')}</p></div>`; return; }
   D = j; S = S || JSON.parse(JSON.stringify(j.settings));

@@ -13,14 +13,14 @@
 <meta name="apple-mobile-web-app-title" content="رادار العروض">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="icon" href="/icon-192.png">
-<link rel="manifest" id="mf" href="/manifest.webmanifest">
 <script>
   // المفتاح بييجي في اللينك (?k=...) وبيتحفظ على الجهاز، والـ manifest بياخده علشان الأيقونة تفتح على طول
   (function () {
     var q = new URLSearchParams(location.search).get('k'), k = q;
     try { if (q) localStorage.setItem('k', q); else k = localStorage.getItem('k'); } catch (e) {}
     window.__K = k || '';
-    if (k) document.getElementById('mf').href = '/manifest.webmanifest?k=' + encodeURIComponent(k);
+    // الـ manifest بيتحط بالمفتاح بس، علشان أيقونة الشاشة الرئيسية تفتح على اللينك اللي فيه المفتاح
+    if (k) { var l = document.createElement('link'); l.rel = 'manifest'; l.href = '/manifest.webmanifest?k=' + encodeURIComponent(k); document.head.appendChild(l); }
     if (k && !q) history.replaceState(null, '', '/?k=' + encodeURIComponent(k) + location.hash);
     try { var t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   })();
@@ -28,7 +28,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=2">
+<link rel="stylesheet" href="/style.css?v=3">
 </head>
 <body>
 <header class="top">
@@ -55,6 +55,6 @@
 
 <section id="settings" class="sheet" hidden></section>
 <div id="toast" class="toast" hidden></div>
-<script src="/app.js?v=2"></script>
+<script src="/app.js?v=3"></script>
 </body>
 </html>

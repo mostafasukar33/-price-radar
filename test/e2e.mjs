@@ -75,7 +75,7 @@ await step('من غير مفتاح مفيش بيانات، واللفّة من �
   assert.equal(r.status, 401);
   const m = await (await fetch(BASE + '/manifest.webmanifest?k=' + APP_KEY)).json();
   assert.equal(m.start_url, '/?k=' + APP_KEY);
-  assert.equal((await (await fetch(BASE + '/manifest.webmanifest?k=wrong')).json()).start_url, '/?k=');
+  assert.equal((await (await fetch(BASE + '/manifest.webmanifest?k=wrong')).json()).start_url, '/');
 });
 
 await step('الخطة بتلف على الأقسام (قسمين كل لفّة) وكلماتك', async () => {
