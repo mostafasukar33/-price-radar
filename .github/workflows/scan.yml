@@ -1,0 +1,50 @@
+# اللفّة: كل نص ساعة (الدقيقة 7 و37 علشان منبقاش مع زحمة أول الساعة)
+# بتاخد الخطة من الـ Worker وتقرا المواقع بهدوء وتبعت النتايج في طلب واحد. مفيش أي سر متخزن: الـ Worker بيتأكد منها بتوكن OIDC من GitHub
+name: scan
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/run-now']
+permissions:
+  contents: read
+  id-token: write
+  actions: write
+concurrency:
+  group: scan
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: Africa/Cairo
+      WORKER: https://price-radar.mostafasukar33.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scraper/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: scraper
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.63.0-${{ runner.os }}
+      - run: npx playwright install --with-deps chromium
+        working-directory: scraper
+      - run: node scan.js
+        working-directory: scraper
+      # GitHub بيوقف الجدول لو الريبو فضل 60 يوم من غير نشاط: مرتين في اليوم بنفكّره إنه شغال
+      - name: keepalive
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date +%H)" = "04" ] || [ "${{ github.event_name }}" != "schedule" ]; then
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/scan.yml/enable" && echo "keepalive ✓"
+          fi

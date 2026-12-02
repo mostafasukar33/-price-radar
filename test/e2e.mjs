@@ -1,0 +1,196 @@
+// تجربة كاملة للـ Worker على الجهاز (wrangler dev): لفّات على 7 أيام، حكم، إشعارات حقيقية متشفرة بنفكها ونتأكد منها.
+// التشغيل: node test/e2e.mjs   (لو عاوز تسيب السيرفر شغال للتصوير: KEEP=1)
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = 8799, PUSH_PORT = 8798, BASE = `http://127.0.0.1:${PORT}`;
+const APP_KEY = 'test-app-key-123', RUN_SECRET = 'test-run-secret';
+const subtle = crypto.subtle;
+const b64u = a => Buffer.from(a).toString('base64url');
+
+// مفاتيح VAPID ومفاتيح "الموبايل" الوهمي
+const vapid = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+const VAPID_PUB = b64u(await subtle.exportKey('raw', vapid.publicKey));
+const ua = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+const uaPub = new Uint8Array(await subtle.exportKey('raw', ua.publicKey));
+const auth = crypto.getRandomValues(new Uint8Array(16));
+writeFileSync(join(ROOT, 'worker/.dev.vars'), `APP_KEY=${APP_KEY}\nRUN_SECRET=${RUN_SECRET}\nPUSH_TEST=1\nVAPID_JWK=${JSON.stringify(await subtle.exportKey('jwk', vapid.privateKey))}\n`);
+
+// سيرفر الإشعارات الوهمي: بيفك التشفير (RFC 8291) ويتأكد من توقيع VAPID
+const got = [];
+async function hkdf(salt, ikm, info, len) { const k = await subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']); return new Uint8Array(await subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, len * 8)); }
+const cat = (...a) => Buffer.concat(a.map(x => Buffer.from(x)));
+async function decrypt(body) {
+  const salt = body.subarray(0, 16), idlen = body[20], asPub = body.subarray(21, 21 + idlen), ct = body.subarray(21 + idlen);
+  const asKey = await subtle.importKey('raw', asPub, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const ecdh = new Uint8Array(await subtle.deriveBits({ name: 'ECDH', public: asKey }, ua.privateKey, 256));
+  const te = new TextEncoder();
+  const ikm = await hkdf(auth, ecdh, cat(te.encode('WebPush: info\0'), uaPub, asPub), 32);
+  const cek = await hkdf(salt, ikm, te.encode('Content-Encoding: aes128gcm\0'), 16), nonce = await hkdf(salt, ikm, te.encode('Content-Encoding: nonce\0'), 12);
+  const k = await subtle.importKey('raw', cek, 'AES-GCM', false, ['decrypt']);
+  const pt = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: nonce }, k, ct));
+  assert.equal(pt[pt.length - 1], 2);
+  return JSON.parse(new TextDecoder().decode(pt.subarray(0, -1)));
+}
+const pushServer = createServer((req, res) => {
+  const chunks = []; req.on('data', c => chunks.push(c)); req.on('end', async () => {
+    try {
+      const m = /^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/.exec(req.headers.authorization || '');
+      assert.ok(m, 'VAPID header'); assert.equal(m[4], VAPID_PUB);
+      const ok = await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, vapid.publicKey, Buffer.from(m[3], 'base64url'), new TextEncoder().encode(m[1] + '.' + m[2]));
+      assert.ok(ok, 'VAPID signature');
+      assert.equal(req.headers['content-encoding'], 'aes128gcm');
+      got.push(await decrypt(Buffer.concat(chunks)));
+      res.writeHead(201).end();
+    } catch (e) { console.error('push server:', e.message); res.writeHead(400).end(); }
+  });
+}).listen(PUSH_PORT);
+
+// الـ Worker
+const persist = mkdtempSync(join(tmpdir(), 'radar-'));
+const wr = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', persist, '--var', `VAPID_PUB:${VAPID_PUB}`, '--show-interactive-dev-session=false'], { cwd: join(ROOT, 'worker'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CLOUDFLARE_API_TOKEN: '', WRANGLER_SEND_METRICS: 'false' } });
+let wlog = ''; wr.stdout.on('data', d => wlog += d); wr.stderr.on('data', d => wlog += d);
+const stop = () => { try { wr.kill('SIGTERM'); } catch (e) {} pushServer.close(); };
+process.on('exit', stop);
+for (let i = 0; ; i++) {
+  try { const r = await fetch(BASE + '/'); if (r.ok) break; } catch (e) {}
+  if (i > 120) { console.log(wlog); throw new Error('wrangler dev مقامش'); }
+  await new Promise(r => setTimeout(r, 500));
+}
+
+const run = (path, body) => fetch(BASE + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Secret ' + RUN_SECRET, 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then(r => r.json());
+const app = (path, body, key = APP_KEY) => fetch(BASE + path + '?k=' + key, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then(async r => ({ status: r.status, ...(await r.json()) }));
+const step = (name, fn) => fn().then(() => console.log('✔', name), e => { console.log('✘', name, '\n', e); console.log(wlog.slice(-3000)); stop(); process.exit(1); });
+
+// الأمان
+await step('من غير مفتاح مفيش بيانات، واللفّة من غير إثبات مرفوضة', async () => {
+  assert.equal((await app('/api/app', null, 'wrong')).status, 401);
+  const r = await fetch(BASE + '/api/run/plan', { headers: { Authorization: 'Bearer abc.def.ghi' } });
+  assert.equal(r.status, 401);
+  const m = await (await fetch(BASE + '/manifest.webmanifest?k=' + APP_KEY)).json();
+  assert.equal(m.start_url, '/?k=' + APP_KEY);
+  assert.equal((await (await fetch(BASE + '/manifest.webmanifest?k=wrong')).json()).start_url, '/?k=');
+});
+
+await step('الخطة بتلف على الأقسام (قسمين كل لفّة) وكلماتك', async () => {
+  const p1 = await run('/api/run/plan'), p2 = await run('/api/run/plan');
+  assert.deepEqual(p1.jobs.map(j => j.cat), ['phones', 'laptops']);
+  assert.deepEqual(p2.jobs.map(j => j.cat), ['audio', 'kitchen']);
+  assert.deepEqual(p1.sites, ['amazon', 'noon', 'jumia']);
+  const s = (await app('/api/app')).settings;
+  s.want = ['ps5']; s.cats.laptops.on = false; s.cats.kitchen.on = false; s.sites.jumia = false;
+  assert.equal((await app('/api/settings', s)).ok, true);
+  const p3 = await run('/api/run/plan');
+  assert.deepEqual(p3.jobs, [{ cat: 'tv', q: 'تلفزيون سمارت' }, { cat: 'beauty', q: 'برفان' }, { cat: 'want', q: 'ps5' }]);   // 11 قسم شغال، والدور واقف عند رقم 4
+  assert.deepEqual(p3.sites, ['amazon', 'noon']);
+  s.want = []; s.cats.laptops.on = true; s.cats.kitchen.on = true; s.sites.jumia = true;
+  await app('/api/settings', s);
+});
+
+await step('الاشتراك في الإشعارات بيبعت إشعار تجربة', async () => {
+  const r = await app('/api/subscribe', { sub: { endpoint: `http://127.0.0.1:${PUSH_PORT}/push/abc`, keys: { p256dh: b64u(uaPub), auth: b64u(auth) } } });
+  assert.equal(r.sent, 1);
+  assert.equal(got.at(-1).title, '📡 رادار العروض شغال');
+  assert.ok(got.at(-1).url.endsWith('/?k=' + APP_KEY));
+});
+
+// لفّات على أيام (الساعة 12 الضهر بتوقيت القاهرة = 10 UTC)
+const DAY0 = Date.UTC(2026, 10, 20, 10, 0);
+const at = (day, hourCairo = 12, min = 0) => DAY0 + day * 864e5 + (hourCairo - 12) * 3600e3 + min * 60e3;
+const O = (pid, site, title, price, extra = {}) => ({ pid, site, cat: 'audio', q: 'سماعات سوني', title, url: `https://www.${site === 'amazon' ? 'amazon.eg/dp/' + pid.split(':')[1] : site === 'noon' ? 'noon.com/egypt-ar/x/' + pid.split(':')[1] + '/p/' : 'jumia.com.eg/x-' + pid.split(':')[1] + '.html'}`, image: 'https://m.media-amazon.com/images/I/61+btxzpfDL._AC_SL1500_.jpg', price, was: null, rating: 4.6, count: 1200, inStock: true, trusted: null, ...extra });
+const report = (now, obs, extra = {}) => run('/api/run/report', { now, startedAt: now - 90e3, finishedAt: now, jobs: [{ cat: 'audio', q: 'سماعات سوني' }], status: { amazon: { ok: true, pages: 1, items: obs.length }, noon: { ok: true, pages: 1, items: 1 }, jumia: { ok: false, pages: 0, items: 0, reason: 'الموقع منع (HTTP 403)' } }, obs, watch: [], ...extra });
+
+await step('5 أيام أسعار عادية: مفيش لقطات ولا إشعارات (نون بس ✅ لأنه أرخص موقع لنفس السماعة)', async () => {
+  const n0 = got.length;
+  for (let d = 0; d < 5; d++) {
+    const r = await report(at(d), [
+      O('amazon:B0XM5', 'amazon', 'Sony WH-1000XM5 Wireless Noise Cancelling Headphones, Black', 15000),
+      O('noon:N0XM5', 'noon', 'سماعة سوني WH-1000XM5 لاسلكية', 14500),
+      O('amazon:B0JBL', 'amazon', 'JBL Tune 520BT Wireless On-Ear Headphones', 2000),
+      O('amazon:B0ANK', 'amazon', 'Anker Soundcore Q20i A3004 Headphones', 3000),
+    ]);
+    assert.deepEqual({ hot: r.hot, good: r.good, ign: r.ign }, { hot: 0, good: 1, ign: 0 }, 'يوم ' + d + ': ' + JSON.stringify(r));
+  }
+  assert.equal(got.length, n0);
+});
+
+let watchId;
+await step('اليوم السادس: 🔥 لقطة + خصم وهمي + عادي + مقارنة بين المواقع + كلمة متطنّشة', async () => {
+  const w = await app('/api/watch', { url: 'https://www.amazon.eg/-/en/Sony-WH-1000XM5/dp/B0XM5AAAAA?ref=x', target: 12500 });
+  assert.equal(w.ok, true); watchId = w.watch[0].id; assert.equal(w.watch[0].url, 'https://www.amazon.eg/dp/B0XM5AAAAA');
+  assert.equal((await app('/api/watch', { url: 'https://example.com/p', target: 5 })).ok, false);
+  const n0 = got.length;
+  const r = await report(at(5), [
+    O('amazon:B0XM5', 'amazon', 'Sony WH-1000XM5 Wireless Noise Cancelling Headphones, Black', 12000, { was: 18000, trusted: true }),   // 20% تحت المتوسط 15000
+    O('noon:N0XM5', 'noon', 'سماعة سوني WH-1000XM5 لاسلكية', 14500),
+    O('amazon:B0JBL', 'amazon', 'JBL Tune 520BT Wireless On-Ear Headphones', 2000, { was: 3500 }),     // خصم وهمي
+    O('amazon:B0ANK', 'amazon', 'Anker Soundcore Q20i A3004 Headphones', 2850),                         // 5% بس
+    O('noon:NHW1', 'noon', 'Huawei Watch FIT 3 Smart Watch 55020CDY', 4000, { trusted: true }),          // جديد وأرخص من جوميا بـ 13%
+    O('jumia:JHW1', 'jumia', 'هواوي ساعة ذكية Watch FIT 3 55020CDY', 4600),
+    O('amazon:B0CASE', 'amazon', 'جراب سماعة ايربودز سيليكون', 150, { was: 400 }),
+  ], { watch: [{ id: watchId, ok: true, price: 12000, title: 'Sony WH-1000XM5', image: '', inStock: true }] });
+  assert.deepEqual({ hot: r.hot, good: r.good, ign: r.ign }, { hot: 2, good: 0, ign: 2 });
+  const A = await app('/api/app');
+  const xm5 = A.items.find(i => i.pid === 'amazon:B0XM5');
+  assert.equal(xm5.v, 'hot');
+  assert.deepEqual(xm5.why, ['✔ أرخص سعر من 5 أيام', '✔ أقل من متوسط الشهر (15,000 ج) بـ 20%', '✔ أرخص من نون بـ 2,500 ج', '✔ بايع موثوق (أمازون نفسه) ⭐4.6', '⚠ الخصم اللي الموقع كاتبه (33%) مبالغ فيه والحقيقي 20%']);
+  assert.equal(A.items.find(i => i.pid === 'noon:NHW1').v, 'hot');
+  assert.ok(A.items.find(i => i.pid === 'noon:NHW1').why.includes('📊 لسه بنجمع سعره'));
+  assert.match(A.items.find(i => i.pid === 'amazon:B0JBL').reason, /^خصم وهمي: السعر المشطوب 3,500 ج وعمرنا ما شفناه أعلى من 2,000 ج/);
+  assert.equal(A.items.find(i => i.pid === 'amazon:B0CASE').reason, 'فيه كلمة متطنّشة: «جراب»');
+  assert.equal(A.items.find(i => i.pid === 'amazon:B0ANK'), undefined);
+  assert.deepEqual(A.stats, { hot: 2, good: 0, ign: 2 });
+  assert.equal(A.watch[0].price, 12000);
+  // 3 إشعارات: لقطتين + المنتج اللي بتتابعه
+  const L = got.slice(n0);
+  assert.equal(L.length, 3, JSON.stringify(L));
+  assert.equal(L[0].title, '🔥 لقطة — تستاهل');
+  assert.match(L[0].body, /^Sony WH-1000XM5[^\n]*\n12,000 ج بدل 18,000 — أمازون\n✔ أرخص سعر من 5 أيام$/);
+  assert.equal(L[0].url, 'https://www.amazon.eg/dp/B0XM5');
+  assert.equal(L[2].title, '👁 وصل للسعر اللي عاوزه');
+});
+
+await step('نفس اللفّة تاني: مفيش إشعار مكرر على نفس المنتج', async () => {
+  const n0 = got.length;
+  await report(at(5, 12, 30), [O('amazon:B0XM5', 'amazon', 'Sony WH-1000XM5 Wireless Noise Cancelling Headphones, Black', 12000, { was: 18000 })], { watch: [{ id: watchId, ok: true, price: 12000 }] });
+  assert.equal(got.length, n0);
+});
+
+await step('ساعات الهدوء: نزل أكتر الساعة 2 بالليل → يتجمع ويوصل الصبح', async () => {
+  const n0 = got.length;
+  const r = await report(at(6, 2), [O('amazon:B0XM5', 'amazon', 'Sony WH-1000XM5 Wireless Noise Cancelling Headphones, Black', 11500, { was: 18000 })]);
+  assert.equal(r.queued, 1); assert.equal(got.length, n0);
+  await report(at(6, 9), [O('amazon:B0XM5', 'amazon', 'Sony WH-1000XM5 Wireless Noise Cancelling Headphones, Black', 11500, { was: 18000 })]);
+  assert.equal(got.length, n0 + 1);
+  assert.equal(got.at(-1).title, '☀️ صباح الخير — اتجمعلك 1 عرض بالليل');
+  assert.match(got.at(-1).body, /^• Sony WH-1000XM5/);
+});
+
+await step('حالة المواقع وآخر لفّة بتظهر في الأداة', async () => {
+  const A = await app('/api/app');
+  assert.equal(A.sites.jumia.ok, false);
+  assert.equal(A.sites.jumia.reason, 'الموقع منع (HTTP 403)');
+  assert.equal(A.sites.amazon.ok, true);
+  assert.ok(A.lastRun.at > 0);
+  assert.ok(A.tracked >= 7);
+});
+
+await step('الإعدادات: قفل أمازون بيخفي عروضه على طول، والكلمات بتتحفظ', async () => {
+  const s = (await app('/api/app')).settings;
+  s.sites.amazon = false; s.ban.push('ساعة');
+  const r = await app('/api/settings', s);
+  assert.equal(r.ok, true); assert.ok(r.settings.ban.includes('ساعة'));
+  const A = await app('/api/app');
+  assert.ok(A.items.every(i => i.site !== 'amazon'));
+  s.sites.amazon = true; s.ban = s.ban.filter(w => w !== 'ساعة'); await app('/api/settings', s);
+});
+
+console.log('\nكل التجارب نجحت ✔');
+if (process.env.KEEP) { console.log(`السيرفر شغال على ${BASE}/?k=${APP_KEY}`); await new Promise(() => {}); }
+stop(); process.exit(0);

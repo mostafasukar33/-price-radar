@@ -1,0 +1,45 @@
+// صور الشاشات (موبايل 390×844، deviceScaleFactor 2) نهاري وليلي.
+// على GitHub Actions: بياخد مفتاح مؤقت من الـ Worker بتوكن OIDC. على الجهاز: BASE و KEY، و DEMO_IMAGES=1 بيحط صور بديلة
+import { mkdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(process.cwd() + '/');
+const { chromium } = require('playwright');
+const BASE = process.env.BASE || process.env.WORKER;
+const OUT = process.env.OUT || 'shots';
+let KEY = process.env.KEY;
+if (!KEY && process.env.ACTIONS_ID_TOKEN_REQUEST_URL) {
+  const t = await (await fetch(process.env.ACTIONS_ID_TOKEN_REQUEST_URL + '&audience=price-radar', { headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN } })).json();
+  KEY = (await (await fetch(BASE + '/api/run/viewkey', { method: 'POST', headers: { Authorization: 'Bearer ' + t.value } })).json()).k;
+}
+if (!KEY) throw new Error('مفيش مفتاح');
+mkdirSync(OUT, { recursive: true });
+const EMOJI = { audio: '🎧', phones: '📱', kitchen: '🍳', laptops: '💻', gaming: '🎮' };
+const browser = await chromium.launch();
+const files = [];
+for (const theme of ['light', 'dark']) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ar-EG', timezoneId: 'Africa/Cairo', colorScheme: theme, permissions: ['notifications'] });
+  if (process.env.DEMO_IMAGES) await ctx.route(/img\.example/, r => { const c = (r.request().url().match(/\/(\w+)\.png/) || [])[1]; return r.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#fff"/><text x="200" y="190" font-size="150" text-anchor="middle">${EMOJI[c] || '📦'}</text></svg>` }); });
+  const page = await ctx.newPage();
+  const shot = async name => { const f = `${OUT}/${theme}-${name}.png`; await page.waitForTimeout(700); await page.screenshot({ path: f }); files.push(f); };
+  await page.goto(BASE + '/?k=' + encodeURIComponent(KEY), { waitUntil: 'networkidle' });
+  await page.waitForSelector('.stat');
+  await shot('1-deals');
+  await page.click('[data-tab="good"]'); await shot('2-good');
+  const det = await page.$('details.ignored');
+  if (det) { await det.evaluate(d => { d.open = true; d.scrollIntoView({ block: 'start' }); window.scrollBy(0, -120); }); await shot('3-ignored'); }
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.click('[data-tab="watch"]'); await shot('4-watch');
+  await page.click('#openSettings'); await page.waitForSelector('#settings:not([hidden]) .group'); await shot('5-settings');
+  await page.evaluate(() => document.querySelector('#settings').scrollTo(0, 900)); await shot('6-settings-cats');
+  await page.evaluate(() => document.querySelector('#settings').scrollTo(0, 99999)); await shot('7-settings-notify');
+  await ctx.close();
+}
+await browser.close();
+// على GitHub: الصور بتتطبع في السجل (base64) علشان تتقري بـ gh api
+if (process.env.GITHUB_ACTIONS) for (const f of files) {
+  const b = readFileSync(f).toString('base64');
+  console.log(`=== SHOT ${f.split('/').pop()} ${b.length}`);
+  for (let i = 0; i < b.length; i += 8000) console.log('SHOTDATA ' + b.slice(i, i + 8000));
+  console.log('=== END');
+}
+console.log(files.join('\n'));

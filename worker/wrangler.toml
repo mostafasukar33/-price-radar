@@ -1,0 +1,24 @@
+# رادار العروض — Worker لوحده على workers.dev (مش على دومين برنامج الحسابات)
+# ممنوع إضافة cron هنا (الحساب مستخدم 4 من 5). كل الشغل بيحصل لما لفّة GitHub تبعت نتايجها.
+name = "price-radar"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/manifest.webmanifest"]
+
+[[durable_objects.bindings]]
+name = "DB"
+class_name = "Radar"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Radar"]
+
+[vars]
+REPO = "mostafasukar33/-price-radar"
+VAPID_SUB = "https://price-radar.mostafasukar33.workers.dev"
+VAPID_PUB = "BG9Ox-paY359dTRDeMOuFqyoqMMbf34M6fRVYcjnJBAfAxwd457ouLEUazEQV7__a2BIaiOKiuGPqrkd26mr5h4"

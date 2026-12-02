@@ -21,7 +21,7 @@ const UNIT = /^\d+(GB|TB|MB|MAH|W|WH|HZ|KHZ|MP|K|P|G|GEN|INCH|IN|CM|MM|ML|L|LTR|
 const NOT_MODEL = [
   /^(RTX|GTX|RX|MX|GT)-?\d{3,4}/, /^I[3579]-?\d{3,5}[A-Z]{0,2}$/, /^\d{4,5}[A-Z]{1,2}$/, /^(R|RYZEN)[3579]-?\d*/,
   /^(LP)?DDR\d/, /^GEN\d/, /^PCIE/, /^NVME/, /^WI-?FI/, /^BT\d/, /^USB/, /^HDMI/, /^IP[X\d]\d$/, /^QI\d?$/, /^TYPE-?C/, /^MAGSAFE/,
-  /^ANC\d*/, /^HD\d*$/, /^FHD/, /^UHD/, /^QLED/, /^OLED/, /^A\d{2}$/, /^M\d$/, /^S\d{2}$/, /^20\d{2}[A-Z]?$/,
+  /^ANC\d*/, /^FHD/, /^UHD/, /^QLED/, /^OLED/, /^A\d{2}$/, /^M\d$/, /^S\d{2}$/, /^20\d{2}[A-Z]?$/,
 ];
 function isModelCode(tok) {
   if (tok.length < 5) return false;
@@ -121,6 +121,8 @@ export function bannedWord(title, ban) {
 }
 
 export const fmt = n => Math.round(n).toLocaleString('en-US');
+// "من 3 أيام" / "من 12 يوم" / "من يومين"
+export const daysAr = n => n === 1 ? 'يوم' : n === 2 ? 'يومين' : n <= 10 ? `${n} أيام` : `${n} يوم`;
 const pct = x => Math.round(x * 100);
 
 // ---------- الحكم ----------
@@ -156,10 +158,10 @@ export function judge(obs, S, h, peers, settings, today, catCfg) {
 
   // ليه يستاهل
   if (hasHistory) {
-    if (price <= S.min) {
+    if (price < S.min) {
       const lower = (h || []).filter(([dd, p]) => dd < today && p <= price).map(x => x[0]);
       const since = lower.length ? today - Math.max(...lower) : today - S.first;
-      if (since > 0) why.push(`✔ أرخص سعر من ${since} يوم`);
+      if (since > 0) why.push(`✔ أرخص سعر من ${daysAr(since)}`);
     }
     if (realDisc >= 0.01) why.push(`✔ أقل من ${S.pre != null ? 'السعر اللي كان قبل ما يعلى' : 'متوسط الشهر'} (${fmt(ref)} ج) بـ ${pct(realDisc)}%`);
   }

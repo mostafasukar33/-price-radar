@@ -1,0 +1,310 @@
+// رادار العروض — الـ Worker: بيقدّم الأداة (PWA) وAPI صغيرة، وبيحكم على العروض، وبيبعت الإشعارات.
+// التخزين: Durable Object واحد بـ SQLite جواه (جدولين بس: kv و hist). مفيش cron هنا خالص: كل الشغل بيحصل لما اللفّة تبعت نتايجها.
+import { DurableObject } from 'cloudflare:workers';
+import { judge, computeSummary, cairoDay, cairoParts, extractModel, sameModel, mergeSettings, CATEGORIES, SITE_NAMES, fmt } from '../../shared/judge.js';
+import { QUERIES } from '../../shared/queries.js';
+import { pushSend, pushOk } from './push.js';
+import { verifyOidc } from './oidc.js';
+
+const CATS_PER_RUN = 2;
+const KEEP_ITEM_MS = 12 * 3600e3;    // العرض بيفضل ظاهر 12 ساعة من آخر مرة شفناه
+const PEER_MS = 36 * 3600e3;         // سعر الموقع التاني بيتحسب لو شفناه في آخر 36 ساعة
+const MAX_PRODUCTS_PER_CAT = 1500;
+const MAX_WATCH = 20;
+const CAT_NAMES = Object.fromEntries(CATEGORIES);
+CAT_NAMES.want = 'كلماتك';
+
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+function same(a, b) { if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false; let x = 0; for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i); return x === 0; }
+const short = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+
+export class Radar extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;
+                   CREATE TABLE IF NOT EXISTS hist (cat TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;`);
+  }
+  // ---------- تخزين ----------
+  getMany(keys) {
+    const o = {};
+    for (const r of this.sql.exec(`SELECT k, v FROM kv WHERE k IN (${keys.map(() => '?').join(',')})`, ...keys)) o[r.k] = JSON.parse(r.v);
+    return o;
+  }
+  put(k, v) { this.sql.exec('INSERT OR REPLACE INTO kv VALUES (?, ?)', k, JSON.stringify(v)); }
+  getHist(cats) {
+    const o = {};
+    if (!cats.length) return o;
+    for (const r of this.sql.exec(`SELECT cat, v FROM hist WHERE cat IN (${cats.map(() => '?').join(',')})`, ...cats)) o[r.cat] = JSON.parse(r.v);
+    return o;
+  }
+  putHist(cat, v) { this.sql.exec('INSERT OR REPLACE INTO hist VALUES (?, ?)', cat, JSON.stringify(v)); }
+
+  // ---------- خطة اللفّة ----------
+  plan() {
+    const { settings: s0, state: st0, watch: w0 } = this.getMany(['settings', 'state', 'watch']);
+    const settings = mergeSettings(s0), state = st0 || {}, watch = w0 || [];
+    state.rot = state.rot || 0; state.qi = state.qi || {}; state.wi = state.wi || 0;
+    const on = CATEGORIES.map(c => c[0]).filter(c => settings.cats[c].on);
+    const jobs = [];
+    for (let i = 0; i < Math.min(CATS_PER_RUN, on.length); i++) {
+      const cat = on[(state.rot + i) % on.length], L = QUERIES[cat];
+      const qi = state.qi[cat] || 0;
+      jobs.push({ cat, q: L[qi % L.length] });
+      state.qi[cat] = qi + 1;
+    }
+    state.rot = on.length ? (state.rot + jobs.length) % on.length : 0;
+    const want = (settings.want || []).filter(Boolean);
+    if (want.length) { jobs.push({ cat: 'want', q: want[state.wi % want.length] }); state.wi++; }
+    this.put('state', state);
+    // ملخص صغير للّفّة علشان تختار أنهي منتجات أمازون تتأكد من بايعها
+    const H = this.getHist([...new Set(jobs.map(j => j.cat))]), summaries = {}, today = cairoDay();
+    for (const b of Object.values(H)) for (const [pid, p] of Object.entries(b.p || {})) {
+      const S = b.sumDay === today ? p.S : computeSummary(p.h, today);
+      if ((S && S.n >= 3) || p.tr != null) summaries[pid] = { n: S?.n || 0, avg: S?.avg || 0, tr: p.tr ?? null };
+    }
+    const sites = Object.keys(SITE_NAMES).filter(k => settings.sites[k]);
+    return { jobs, sites, minDisc: settings.minDisc, summaries, watch: watch.map(w => ({ id: w.id, url: w.url, site: w.site })) };
+  }
+
+  // ---------- نتايج اللفّة ----------
+  async report(R, origin) {
+    const now = (this.env.PUSH_TEST && R.now) || Date.now(), today = cairoDay(now), hour = cairoParts(now).hour;   // R.now للاختبار بس
+    const K = this.getMany(['settings', 'state', 'snap', 'notified', 'watch', 'subs']);
+    const settings = mergeSettings(K.settings), state = K.state || {}, snap = K.snap || {}, notified = K.notified || {};
+    let watch = K.watch || [], subs = K.subs || [];
+    const obs = (R.obs || []).filter(o => o && o.pid && o.price > 0 && SITE_NAMES[o.site] && (CAT_NAMES[o.cat]));
+    const cats = [...new Set(obs.map(o => o.cat))];
+    const H = this.getHist(cats);
+    const counts = { hot: 0, good: 0, ign: 0, none: 0 };
+    const fresh = [];   // عروض جديدة ممكن نبعت عليها إشعار
+
+    for (const cat of cats) {
+      const b = H[cat] || { p: {}, sumDay: 0 };
+      // الملخص (أقل سعر ومتوسط 30 يوم) بيتحسب مرة واحدة في اليوم لكل قسم
+      if (b.sumDay !== today) {
+        for (const [pid, p] of Object.entries(b.p)) {
+          if ((p.ls || 0) < today - 30) { delete b.p[pid]; continue; }
+          p.h = (p.h || []).filter(([d]) => d >= today - 31);
+          p.S = computeSummary(p.h, today);
+        }
+        b.sumDay = today;
+      }
+      const L = obs.filter(o => o.cat === cat);
+      // نسجّل السعر: أقل سعر في اليوم بس
+      for (const o of L) {
+        const p = b.p[o.pid] || (b.p[o.pid] = { h: [], S: null });
+        Object.assign(p, { t: o.title, u: o.url, i: o.image, s: o.site, lp: o.price, la: now, ls: today });
+        if (!p.m || p.mt !== o.title) { const m = extractModel(o.title); p.m = { c: m.codes, g: m.storage }; p.mt = o.title; }
+        if (o.trusted === true || o.trusted === false) { p.tr = o.trusted; p.trd = today; }
+        else if (p.tr != null && today - (p.trd || 0) <= 7) o.trusted = p.tr;
+        const last = p.h[p.h.length - 1];
+        if (last && last[0] === today) last[1] = Math.min(last[1], o.price); else p.h.push([today, o.price]);
+      }
+      // الحكم
+      const prods = Object.entries(b.p);
+      for (const o of L) {
+        const p = b.p[o.pid], me = { codes: p.m.c, storage: p.m.g };
+        const peers = me.codes.length ? prods.filter(([pid, q]) => pid !== o.pid && q.s !== o.site && q.la >= now - PEER_MS && q.m && sameModel(me, { codes: q.m.c, storage: q.m.g }))
+          .map(([, q]) => ({ site: q.s, price: q.lp, trusted: q.tr ?? null })) : [];
+        const J = judge({ ...o }, p.S, p.h, peers, settings, today, cat === 'want' ? null : settings.cats[cat]);
+        const v = J.verdict === 'ignored' ? 'ign' : J.verdict;
+        counts[v]++;
+        if (v === 'none') { delete snap[o.pid]; continue; }
+        const prev = snap[o.pid];
+        snap[o.pid] = { pid: o.pid, site: o.site, cat, title: o.title, url: o.url, image: o.image, price: o.price, was: o.was || null, rating: o.rating || null,
+          v, why: J.why, reason: J.reason || null, collecting: J.collecting, real: J.realDisc, shown: J.shownDisc, at: now, since: prev && prev.v === v ? prev.since : now };
+        if (v === 'hot' || (v === 'good' && !settings.notify.hotOnly)) fresh.push(snap[o.pid]);
+      }
+      // نخلي الحزمة صغيرة
+      const ids = Object.keys(b.p);
+      if (ids.length > MAX_PRODUCTS_PER_CAT) ids.sort((x, y) => (b.p[x].la || 0) - (b.p[y].la || 0)).slice(0, ids.length - MAX_PRODUCTS_PER_CAT).forEach(x => delete b.p[x]);
+      this.putHist(cat, b);
+      state.tracked = state.tracked || {}; state.tracked[cat] = Object.keys(b.p).length;
+    }
+    // العروض القديمة واللي بقت برّه الإعدادات بتختفي
+    for (const [pid, it] of Object.entries(snap)) {
+      if (it.at < now - KEEP_ITEM_MS || !settings.sites[it.site] || (it.cat !== 'want' && !settings.cats[it.cat]?.on)) delete snap[pid];
+    }
+
+    // ---------- المنتجات اللي بتتابعها ----------
+    const watchHits = [];
+    let watchChanged = false;
+    for (const w of R.watch || []) {
+      const x = watch.find(y => y.id === w.id); if (!x) continue;
+      watchChanged = true;
+      x.checked = now;
+      if (!w.ok) { x.err = short(w.reason, 80); continue; }
+      x.err = null; x.price = w.price; x.at = now; x.inStock = w.inStock !== false;
+      if (w.title) x.title = short(w.title, 200);
+      if (w.image) x.image = w.image;
+      x.low = x.low ? Math.min(x.low, w.price) : w.price;
+      if (w.price <= x.target && x.inStock && (x.notified == null || w.price < x.notified)) { x.notified = w.price; watchHits.push(x); }
+    }
+
+    // ---------- الإشعارات ----------
+    const appUrl = origin + '/?k=' + encodeURIComponent(this.env.APP_KEY || '');
+    const msgs = [];
+    const toSend = fresh.filter(it => { const n = notified[it.pid]; return !n || it.price < n[0]; });
+    for (const it of toSend) notified[it.pid] = [it.price, today];
+    for (const [pid, n] of Object.entries(notified)) if (n[1] < today - 30) delete notified[pid];
+    const dealMsg = it => ({
+      title: it.v === 'hot' ? '🔥 لقطة — تستاهل' : '✅ عرض كويس',
+      body: `${short(it.title, 70)}\n${fmt(it.price)} ج${it.was ? ` بدل ${fmt(it.was)}` : ''} — ${SITE_NAMES[it.site]}\n${(it.why.find(w => w.startsWith('✔')) || '')}`,
+      url: it.url, tag: it.pid, image: it.image,
+    });
+    const watchMsg = x => ({ title: '👁 وصل للسعر اللي عاوزه', body: `${short(x.title || 'منتج بتابعه', 70)}\n${fmt(x.price)} ج (كنت عاوزه ${fmt(x.target)} ج) — ${SITE_NAMES[x.site]}`, url: x.url, tag: 'w' + x.id, image: x.image });
+    const items = [...toSend.sort((a, b) => (b.v === 'hot') - (a.v === 'hot') || (b.real || 0) - (a.real || 0)).map(dealMsg), ...(settings.notify.watch ? watchHits.map(watchMsg) : [])];
+    const quiet = settings.notify.quiet && hour < 8;
+    state.queue = state.queue || [];
+    if (quiet) state.queue.push(...items.map(m => ({ t: m.title, b: m.body.split('\n')[0] })));
+    else {
+      if (state.queue.length) {
+        const q = state.queue;
+        msgs.push({ title: `☀️ صباح الخير — اتجمعلك ${q.length} ${q.length === 1 ? 'عرض' : 'عروض'} بالليل`, body: q.slice(0, 4).map(x => '• ' + short(x.b, 60)).join('\n'), url: appUrl, tag: 'morning' });
+        state.queue = [];
+      }
+      if (items.length > 3) msgs.push({ title: `🔥 ${items.length} عروض جديدة`, body: items.slice(0, 4).map(m => '• ' + short(m.body.split('\n')[0], 60)).join('\n'), url: appUrl, tag: 'many' });
+      else msgs.push(...items);
+    }
+    state.queue = state.queue.slice(-50);
+    let sent = 0;
+    for (const m of msgs) { const r = await pushSend(this.env, subs, m); sent += r.sent; if (r.subs.length !== subs.length) { subs = r.subs; this.put('subs', subs); } }
+
+    // ---------- حالة المواقع واللفّة ----------
+    state.sites = state.sites || {};
+    for (const [sid, st] of Object.entries(R.status || {})) {
+      const prev = state.sites[sid] || {};
+      state.sites[sid] = { ok: !!st.ok, at: now, reason: st.reason || null, pages: st.pages || 0, items: st.items || 0, lastOk: st.ok && st.items ? now : prev.lastOk || null };
+    }
+    state.lastRun = { at: now, took: Math.round(((R.finishedAt || now) - (R.startedAt || now)) / 1000), jobs: (R.jobs || []).map(j => ({ cat: j.cat, q: j.q })), counts, sent };
+    this.put('state', state);
+    this.put('snap', snap);
+    if (toSend.length) this.put('notified', notified);
+    if (watchChanged) this.put('watch', watch);
+    return { ok: true, products: obs.length, ...counts, notifications: sent, queued: quiet ? items.length : 0 };
+  }
+
+  // ---------- الأداة ----------
+  app() {
+    const K = this.getMany(['settings', 'state', 'snap', 'watch', 'subs']);
+    const settings = mergeSettings(K.settings), state = K.state || {}, snap = K.snap || {};
+    const items = Object.values(snap).filter(it => settings.sites[it.site]);
+    const stats = { hot: 0, good: 0, ign: 0 };
+    for (const it of items) stats[it.v]++;
+    const tracked = Object.values(state.tracked || {}).reduce((s, x) => s + x, 0);
+    return { now: Date.now(), settings, items, stats, lastRun: state.lastRun || null, sites: state.sites || {}, watch: K.watch || [], tracked, subs: (K.subs || []).length, queued: (state.queue || []).length };
+  }
+  saveSettings(b) {
+    const s = mergeSettings(b);
+    const num = x => (x === '' || x == null || !Number.isFinite(+x) || +x < 0) ? null : Math.round(+x);
+    for (const c of Object.keys(s.cats)) { const v = s.cats[c]; s.cats[c] = { on: !!v.on, min: num(v.min), max: num(v.max) }; }
+    for (const k of Object.keys(s.sites)) s.sites[k] = !!s.sites[k];
+    s.minDisc = [10, 15, 20, 30].includes(+s.minDisc) ? +s.minDisc : 15;
+    s.minRating = [3.5, 4, 4.5].includes(+s.minRating) ? +s.minRating : 4;
+    s.trustedOnly = !!s.trustedOnly;
+    const words = L => [...new Set((Array.isArray(L) ? L : []).map(w => String(w).trim().slice(0, 40)).filter(Boolean))].slice(0, 30);
+    s.want = words(s.want); s.ban = words(s.ban);
+    s.notify = { hotOnly: !!s.notify.hotOnly, quiet: !!s.notify.quiet, watch: !!s.notify.watch };
+    this.put('settings', s);
+    return { ok: true, settings: s };
+  }
+  addWatch(b) {
+    let u; try { u = new URL(String(b.url || '').trim()); } catch (e) { return { ok: false, error: 'اللينك ده مش مظبوط' }; }
+    const host = u.hostname.replace(/^m\./, 'www.');
+    let site = null, url = null;
+    if (/(^|\.)amazon\.eg$/.test(host)) { const a = u.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})/i); if (a) { site = 'amazon'; url = 'https://www.amazon.eg/dp/' + a[1].toUpperCase(); } }
+    else if (/(^|\.)noon\.com$/.test(host) && /\/p\//.test(u.pathname)) { site = 'noon'; url = 'https://www.noon.com' + u.pathname.replace(/\/egypt-en\//, '/egypt-ar/'); }
+    else if (/(^|\.)jumia\.com\.eg$/.test(host) && /\.html$/.test(u.pathname)) { site = 'jumia'; url = 'https://www.jumia.com.eg' + u.pathname; }
+    if (!site) return { ok: false, error: 'ألزق لينك صفحة منتج من أمازون مصر أو نون أو جوميا' };
+    const target = Math.round(+b.target);
+    if (!(target > 0)) return { ok: false, error: 'اكتب السعر اللي عاوزه' };
+    const watch = this.getMany(['watch']).watch || [];
+    if (watch.length >= MAX_WATCH) return { ok: false, error: `أقصى حاجة ${MAX_WATCH} منتج` };
+    const ex = watch.find(w => w.url === url);
+    if (ex) { ex.target = target; ex.notified = null; }
+    else watch.push({ id: crypto.randomUUID().slice(0, 8), url, site, target, title: null, image: null, price: null, added: Date.now(), notified: null });
+    this.put('watch', watch);
+    return { ok: true, watch };
+  }
+  delWatch(id) {
+    const watch = (this.getMany(['watch']).watch || []).filter(w => w.id !== id);
+    this.put('watch', watch);
+    return { ok: true, watch };
+  }
+  async subscribe(sub, origin) {
+    if (!sub || !pushOk(sub.endpoint, this.env) || !sub.keys?.p256dh || !sub.keys?.auth) return { ok: false, error: 'الاشتراك مش مظبوط' };
+    let subs = (this.getMany(['subs']).subs || []).filter(x => x.endpoint !== sub.endpoint);
+    subs.push({ endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 60) } });
+    subs = subs.slice(-10);
+    this.put('subs', subs);
+    return this.testPush(origin, sub.endpoint);
+  }
+  async unsubscribe(endpoint) {
+    const subs = (this.getMany(['subs']).subs || []).filter(x => x.endpoint !== endpoint);
+    this.put('subs', subs);
+    return { ok: true };
+  }
+  async testPush(origin, only) {
+    let subs = this.getMany(['subs']).subs || [];
+    const target = only ? subs.filter(s => s.endpoint === only) : subs;
+    const r = await pushSend(this.env, target, { title: '📡 رادار العروض شغال', body: 'ده إشعار تجربة. أول ما يظهر عرض يستاهل هيوصلك هنا.', url: origin + '/?k=' + encodeURIComponent(this.env.APP_KEY || ''), tag: 'test' });
+    if (r.subs.length !== target.length) { const dead = new Set(target.filter(s => !r.subs.includes(s)).map(s => s.endpoint)); subs = subs.filter(s => !dead.has(s.endpoint)); this.put('subs', subs); }
+    return { ok: true, sent: r.sent };
+  }
+  // مفتاح مؤقت (ربع ساعة) للتصوير من GitHub Actions، بيشوف بس ومبيعدّلش
+  viewKey() {
+    const k = crypto.randomUUID().replace(/-/g, '');
+    this.put('viewkey', { k, exp: Date.now() + 15 * 60e3 });
+    return { ok: true, k };
+  }
+  checkView(k) { const v = this.getMany(['viewkey']).viewkey; return !!(v && v.exp > Date.now() && same(v.k, k)); }
+}
+
+// ---------- الطلبات ----------
+const MANIFEST = key => ({
+  name: 'رادار العروض', short_name: 'رادار العروض', lang: 'ar', dir: 'rtl',
+  start_url: '/?k=' + encodeURIComponent(key || ''), scope: '/', display: 'standalone',
+  background_color: '#0f1115', theme_color: '#0f1115',
+  icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }, { src: '/icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }],
+});
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url), path = url.pathname;
+    const db = env.DB.get(env.DB.idFromName('main'));
+    const key = url.searchParams.get('k') || req.headers.get('x-key') || '';
+    const full = !!env.APP_KEY && same(key, env.APP_KEY);
+
+    if (path === '/manifest.webmanifest') return new Response(JSON.stringify(MANIFEST(full ? key : '')), { headers: { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'no-store' } });
+
+    // اللفّة (GitHub Actions)
+    if (path.startsWith('/api/run/')) {
+      const auth = req.headers.get('authorization') || '';
+      let ok = false;
+      if (auth.startsWith('Bearer ')) ok = !!(await verifyOidc(auth.slice(7), env, path === '/api/run/viewkey' ? ['shots.yml'] : ['scan.yml']));
+      else if (auth.startsWith('Secret ') && env.RUN_SECRET) ok = same(auth.slice(7), env.RUN_SECRET);
+      if (!ok) return json({ ok: false, error: 'unauthorized' }, 401);
+      if (path === '/api/run/plan') return json(await db.plan());
+      if (path === '/api/run/report' && req.method === 'POST') return json(await db.report(await req.json(), url.origin));
+      if (path === '/api/run/viewkey' && req.method === 'POST') return json(await db.viewKey());
+      return json({ ok: false }, 404);
+    }
+
+    if (path.startsWith('/api/')) {
+      const view = !full && key && await db.checkView(key);
+      if (!full && !view) return json({ ok: false, error: 'المفتاح غلط' }, 401);
+      if (path === '/api/app' && req.method === 'GET') return json({ ok: true, vapid: env.VAPID_PUB || null, readOnly: !full, ...(await db.app()) });
+      if (!full || req.method !== 'POST') return json({ ok: false, error: 'مش مسموح' }, 403);
+      const b = await req.json().catch(() => ({}));
+      if (path === '/api/settings') return json(await db.saveSettings(b));
+      if (path === '/api/watch') return json(await db.addWatch(b));
+      if (path === '/api/watch/delete') return json(await db.delWatch(String(b.id || '')));
+      if (path === '/api/subscribe') return json(await db.subscribe(b.sub, url.origin));
+      if (path === '/api/unsubscribe') return json(await db.unsubscribe(String(b.endpoint || '')));
+      if (path === '/api/test-push') return json(await db.testPush(url.origin));
+      return json({ ok: false }, 404);
+    }
+    return env.ASSETS.fetch(req);
+  },
+};

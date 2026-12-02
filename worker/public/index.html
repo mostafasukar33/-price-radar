@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>رادار العروض</title>
+<meta name="description" content="بيلف على أمازون ونون وجوميا ويطلّعلك العروض الحقيقية بس">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="رادار العروض">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/icon-192.png">
+<link rel="manifest" id="mf" href="/manifest.webmanifest">
+<script>
+  // المفتاح بييجي في اللينك (?k=...) وبيتحفظ على الجهاز، والـ manifest بياخده علشان الأيقونة تفتح على طول
+  (function () {
+    var q = new URLSearchParams(location.search).get('k'), k = q;
+    try { if (q) localStorage.setItem('k', q); else k = localStorage.getItem('k'); } catch (e) {}
+    window.__K = k || '';
+    if (k) document.getElementById('mf').href = '/manifest.webmanifest?k=' + encodeURIComponent(k);
+    if (k && !q) history.replaceState(null, '', '/?k=' + encodeURIComponent(k) + location.hash);
+    try { var t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css?v=2">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="/icon-192.png" alt="" class="logo">
+    <div>
+      <h1>رادار العروض</h1>
+      <div class="sub" id="lastRun">…</div>
+    </div>
+  </div>
+  <button class="iconbtn" id="openSettings" aria-label="الإعدادات">⚙️</button>
+</header>
+
+<main id="main">
+  <section class="stats" id="stats"></section>
+  <div id="notices"></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="hot" class="on">🔥 لقطات</button>
+    <button role="tab" data-tab="good">✅ كويسة</button>
+    <button role="tab" data-tab="watch">👁 بتابعها</button>
+  </nav>
+  <section id="view"></section>
+</main>
+
+<section id="settings" class="sheet" hidden></section>
+<div id="toast" class="toast" hidden></div>
+<script src="/app.js?v=2"></script>
+</body>
+</html>

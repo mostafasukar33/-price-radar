@@ -1,0 +1,34 @@
+# صور الشاشات الحقيقية من اللينك المنشور (نهاري وليلي). بيشتغل بإيدك، أو لما ملف .github/shots-now يتغير
+# بياخد مفتاح مؤقت (ربع ساعة، عرض بس) من الـ Worker بتوكن OIDC، ومفتاح الأداة الحقيقي مبيظهرش في أي حتة
+name: shots
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/shots-now']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TZ: Africa/Cairo
+      WORKER: https://price-radar.mostafasukar33.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: scraper
+      - run: npx playwright install --with-deps chromium
+        working-directory: scraper
+      - run: node ../test/shots.mjs
+        working-directory: scraper
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: scraper/shots/
+          retention-days: 7
