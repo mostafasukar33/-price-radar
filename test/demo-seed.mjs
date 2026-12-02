@@ -3,7 +3,7 @@ const BASE = process.env.BASE || 'http://127.0.0.1:8797', SECRET = process.env.R
 if (!/^http:\/\/127\.0\.0\.1/.test(BASE)) throw new Error('للجهاز بس');
 const post = (p, b) => fetch(BASE + p, { method: 'POST', headers: { Authorization: 'Secret ' + SECRET, 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
 const app = (p, b) => fetch(BASE + p + '?k=' + KEY, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
-const url = (site, id) => site === 'amazon' ? `https://www.amazon.eg/dp/${id}` : site === 'noon' ? `https://www.noon.com/egypt-ar/x/${id}/p/` : `https://www.jumia.com.eg/x-${id}.html`;
+const url = (site, id) => site === 'amazon' ? `https://www.amazon.eg/dp/${id}` : `https://www.noon.com/egypt-ar/x/${id}/p/`;
 const P = (site, id, cat, title, extra = {}) => ({ pid: site + ':' + id, site, cat, q: 'x', title, url: url(site, id), image: `https://img.example/${cat}.png`, rating: 4.5, count: 850, inStock: true, trusted: null, was: null, ...extra });
 const now = Date.now() - 12 * 60e3;
 const day = d => now - d * 864e5;
@@ -20,7 +20,7 @@ for (let d = 20; d >= 1; d--) {
   const obs = [];
   for (const [p, price, n] of hist) if (d <= n) obs.push({ ...p, price });
   obs.push({ ...lap, price: d > 10 ? 24999 : 28999 });
-  await post('/api/run/report', { now: day(d), startedAt: day(d), finishedAt: day(d), jobs: [], status: { amazon: { ok: true, pages: 2, items: 50 }, noon: { ok: true, pages: 2, items: 40 }, jumia: { ok: true, pages: 2, items: 44 } }, obs });
+  await post('/api/run/report', { now: day(d), startedAt: day(d), finishedAt: day(d), jobs: [], status: { amazon: { ok: true, pages: 2, items: 50 }, noon: { ok: true, pages: 2, items: 40 } }, obs });
 }
 const w1 = await app('/api/watch', { url: 'https://www.amazon.eg/dp/B0CHX1W1XY', target: 38000 });
 const w2 = await app('/api/watch', { url: 'https://www.noon.com/egypt-ar/playstation-5-slim/N70017420V/p/', target: 24000 });
@@ -30,17 +30,17 @@ const final = [
   { ...hist[0][0], price: 12000, was: 18000, trusted: true },
   P('noon', 'N0XM5AAAA1', 'audio', 'سماعة سوني WH-1000XM5 لاسلكية', { price: 14500 }),
   { ...hist[1][0], price: 15199, was: 19999, trusted: true },
-  P('jumia', 'J0HD9252A1', 'kitchen', 'قلاية هوائية فيليبس HD9252 سعة 4.1 لتر، 1400 وات', { price: 3299, was: 4199, trusted: true, rating: 4.7, count: 520 }),
+  P('noon', 'N0HD9252A1', 'kitchen', 'قلاية هوائية فيليبس HD9252 سعة 4.1 لتر، 1400 وات', { price: 3299, was: 4199, trusted: true, rating: 4.7, count: 520 }),
   P('amazon', 'B0HD9252A1', 'kitchen', 'Philips Essential Airfryer HD9252/90, 4.1L, 1400W', { price: 3799 }),
   { ...hist[2][0], price: 2399, was: 2999 },
   P('noon', 'N0RW4AAAA1', 'audio', 'ساعة شاومي ريدمي ووتش 4 الذكية BHR7848GL، أسود', { price: 2950, was: 3499, rating: 4.4 }),
   P('amazon', 'B0RW4AAAA1', 'audio', 'Xiaomi Redmi Watch 4 Smart Watch BHR7848GL Obsidian Black', { price: 3100 }),
   { ...hist[3][0], price: 2000, was: 3500 },
-  P('jumia', 'J0CASEAAA1', 'phones', 'جراب ايفون 15 برو ماكس سيليكون مع ماج سيف', { price: 199, was: 450 }),
+  P('noon', 'N0CASEAAA1', 'phones', 'جراب ايفون 15 برو ماكس سيليكون مع ماج سيف', { price: 199, was: 450 }),
   { ...lap, price: 26499, was: 32999 },
   { ...hist[4][0], price: 1200, was: 1699, inStock: false },
   P('amazon', 'B0T800AAA1', 'audio', 'ساعة ذكية T800 Ultra بشاشة 2.09 بوصة', { price: 499, was: 1200, rating: 3.6 }),
 ];
-const r = await post('/api/run/report', { now, startedAt: now - 95e3, finishedAt: now, jobs: [{ cat: 'audio', q: 'سماعات سوني' }, { cat: 'kitchen', q: 'قلاية هوائية' }], status: { amazon: { ok: true, pages: 2, items: 58 }, noon: { ok: true, pages: 2, items: 41 }, jumia: { ok: false, pages: 0, items: 0, reason: 'الموقع منع (HTTP 403)' } }, obs: final,
+const r = await post('/api/run/report', { now, startedAt: now - 95e3, finishedAt: now, jobs: [{ cat: 'audio', q: 'سماعات سوني' }, { cat: 'kitchen', q: 'قلاية هوائية' }], status: { amazon: { ok: true, pages: 2, items: 58 }, noon: { ok: true, pages: 2, items: 41 } }, obs: final,
   watch: [{ id: ids[0], ok: true, price: 40999, title: 'ابل ايفون 15 (128 جيجا) - أسود', image: 'https://img.example/phones.png' }, { id: ids[1], ok: true, price: 23899, title: 'سوني بلايستيشن 5 سليم - نسخة الديسك', image: 'https://img.example/gaming.png' }] });
 console.log(JSON.stringify(r));

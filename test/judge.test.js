@@ -90,7 +90,7 @@ test('📊 من غير تاريخ: أرخص بـ 9% بس (910 من 1000) → ✅
 });
 
 test('📊 من غير تاريخ: أرخص بـ 10% بس البايع مش معروف → ✅ (أرخص موقع)', () => {
-  assert.equal(run({ price: 900, trusted: null }, [], [{ site: 'jumia', price: 1000 }]).verdict, 'good');
+  assert.equal(run({ price: 900, trusted: null }, [], [{ site: 'noon', price: 1000 }]).verdict, 'good');
 });
 
 test('📊 من غير تاريخ ومش أرخص موقع → مش بيظهر، ونفس الموقع مبيتحسبش', () => {

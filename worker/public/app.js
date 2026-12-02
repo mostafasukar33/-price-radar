@@ -2,8 +2,8 @@
 const K = window.__K || '';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const SITES = { amazon: 'أمازون', noon: 'نون', jumia: 'جوميا' };
-const HOSTS = /^(www\.)?(amazon\.eg|noon\.com|jumia\.com\.eg)$/;
+const SITES = { amazon: 'أمازون', noon: 'نون' };
+const HOSTS = /^(www\.)?(amazon\.eg|noon\.com)$/;
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const safeUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' && HOSTS.test(x.hostname) ? x.href : '#'; } catch (e) { return '#'; } };
 const safeImg = u => { try { const x = new URL(u); return x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; } };
@@ -140,7 +140,7 @@ function renderWatch() {
   const ro = '';
   let h = `<form class="form" id="wform">
     <h3>👁 تابع منتج</h3>
-    <label class="field"><span>لينك المنتج (أمازون / نون / جوميا)</span><input type="url" id="wurl" placeholder="ألزق اللينك هنا" required ${ro}></label>
+    <label class="field"><span>لينك المنتج (أمازون / نون)</span><input type="url" id="wurl" placeholder="ألزق اللينك هنا" required ${ro}></label>
     <label class="field"><span>السعر اللي عاوزه (جنيه)</span><input type="number" id="wtarget" inputmode="numeric" min="1" placeholder="مثلاً 12000" required ${ro}></label>
     <button class="btn" ${ro}>تابع وابعتلي إشعار أول ما يوصله</button>
     <div class="err" id="werr"></div></form>`;
@@ -193,7 +193,7 @@ function renderSettings() {
     <div class="group"><h2>الحكم على العرض</h2>
       <div class="item"><div class="lbl">أقل خصم حقيقي<small>مقارنة بمتوسط سعره في آخر 30 يوم</small></div>${seg('minDisc', [[10, '10%'], [15, '15%'], [20, '20%'], [30, '30%']], S.minDisc, ro)}</div>
       <div class="item"><div class="lbl">أقل تقييم</div>${seg('minRating', [[3.5, '⭐3.5'], [4, '⭐4'], [4.5, '⭐4.5']], S.minRating, ro)}</div>
-      <div class="item"><div class="lbl">بايع موثوق بس<small>أمازون نفسه، noon express، Jumia Mall</small></div>${sw('trustedOnly', S.trustedOnly, ro)}</div>
+      <div class="item"><div class="lbl">بايع موثوق بس<small>أمازون نفسه، noon express</small></div>${sw('trustedOnly', S.trustedOnly, ro)}</div>
     </div>
     ${words('want', '🔎 دوّرلي على', 'كل لفّة بتدوّر على كلمة منهم في المواقع التلاتة')}
     ${words('ban', '🚫 طنّش أي حاجة فيها', 'أي منتج اسمه فيه كلمة من دول بيتطنّش')}

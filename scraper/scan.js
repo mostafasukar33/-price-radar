@@ -1,25 +1,30 @@
 // اللفّة: بتاخد الخطة من الـ Worker، تقرا صفحات البحث والمنتجات اللي بتتابعها بهدوء، وتبعت كل النتايج في طلب واحد
-import { openBrowser, getPage, politeWait, parsePrice, parseRating, parseCount } from './lib.js';
+import { openBrowser, getPage, politeWait, parsePrice, parseRating, parseCount, usePageServer } from './lib.js';
 import * as amazon from './sites/amazon.js';
 import * as noon from './sites/noon.js';
-import * as jumia from './sites/jumia.js';
 
-const SITES = { amazon, noon, jumia };
+const SITES = { amazon, noon };
 const WORKER = process.env.WORKER || 'https://price-radar.mostafasukar33.workers.dev';
 const DRY = process.env.DRY === '1';
 const MAX_ITEMS_PER_PAGE = 30;
 const MAX_VERIFY = 2;   // كام صفحة منتج من أمازون نتأكد فيها من البايع في اللفّة
 const MAX_WATCH = 10;
 
-// مفتاح اللفّة: توكن OIDC من GitHub (مفيش سر متخزن في أي حتة)، أو RUN_SECRET للتجربة على الجهاز
+// مفتاح اللفّة: توكن OIDC من GitHub (مفيش سر متخزن في أي حتة)، أو RUN_SECRET على كمبيوتر البيت. التوكن بيتستخدم لحد قبل ما يخلص بدقيقة
+let TOKEN = null, TOKEN_EXP = 0;
 async function authHeader() {
   if (process.env.ACTIONS_ID_TOKEN_REQUEST_URL) {
-    const r = await fetch(process.env.ACTIONS_ID_TOKEN_REQUEST_URL + '&audience=price-radar', { headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN } });
-    const j = await r.json();
-    return 'Bearer ' + j.value;
+    if (!TOKEN || Date.now() / 1000 > TOKEN_EXP - 60) {
+      const r = await fetch(process.env.ACTIONS_ID_TOKEN_REQUEST_URL + '&audience=price-radar', { headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN } });
+      TOKEN = (await r.json()).value;
+      try { TOKEN_EXP = JSON.parse(Buffer.from(TOKEN.split('.')[1], 'base64url').toString()).exp || 0; } catch (e) { TOKEN_EXP = 0; }
+    }
+    return 'Bearer ' + TOKEN;
   }
   return 'Secret ' + (process.env.RUN_SECRET || '');
 }
+// على GitHub الصفحات بتتطلب من سيرفر الأداة الأول، وعلى كمبيوتر البيت بتتطلب مباشرة الأول
+if (process.env.ACTIONS_ID_TOKEN_REQUEST_URL || process.env.RUN_SECRET) usePageServer(WORKER, authHeader, !!process.env.GITHUB_ACTIONS);
 
 async function api(path, body) {
   const r = await fetch(WORKER + path, {
@@ -44,12 +49,11 @@ function clean(site, cat, q, p) {
     trusted: null,
   };
   if (site === 'noon') o.trusted = p.express ? true : null;
-  if (site === 'jumia') o.trusted = p.mall ? true : null;
   return o;
 }
 
 const plan = DRY
-  ? { jobs: [{ cat: 'audio', q: process.env.PROBE_QUERY || 'سماعات سوني' }], sites: ['amazon', 'noon', 'jumia'], watch: [], summaries: {}, minDisc: 15 }
+  ? { jobs: [{ cat: 'audio', q: process.env.PROBE_QUERY || 'سماعات سوني' }], sites: ['amazon', 'noon'], watch: [], summaries: {}, minDisc: 15 }
   : await api('/api/run/plan');
 if (plan.skip) { console.log('مفيش لفّة من هنا: ' + plan.reason); process.exit(0); }
 console.log(`الخطة: ${plan.jobs.map(j => j.cat + ' «' + j.q + '»').join('، ')} — المواقع: ${plan.sites.join('، ')} — بتابع ${plan.watch.length}`);
@@ -72,7 +76,7 @@ for (const sid of plan.sites) {
     const items = raw.filter(p => !p.sponsored).map(p => clean(sid, job.cat, job.q, p)).filter(Boolean).slice(0, MAX_ITEMS_PER_PAGE);
     st.items += items.length;
     obs.push(...items);
-    console.log(`${sid} «${job.q}»: ${raw.length} كارت، ${items.length} منتج بسعر`);
+    console.log(`${sid} «${job.q}»: ${raw.length} كارت، ${items.length} منتج بسعر (${g.via === 'server' ? 'من سيرفر الأداة' : 'طلب مباشر'})`);
     if (!items.length && !raw.length) st.reason = 'الصفحة فتحت بس مفيهاش منتجات';
     await politeWait();
   }

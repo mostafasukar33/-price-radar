@@ -1,8 +1,8 @@
 // الحكم على العرض: بالأرقام بس، من غير AI ومن غير تخمين.
 // الملف ده مشترك بين اللفّة (scraper) والـ Worker، وعليه اختبارات بأرقام محسوبة باليد في test/judge.test.js
 
-export const SITE_NAMES = { amazon: 'أمازون', noon: 'نون', jumia: 'جوميا' };
-export const TRUSTED_LABEL = { amazon: 'أمازون نفسه', noon: 'noon express', jumia: 'Jumia Mall' };
+export const SITE_NAMES = { amazon: 'أمازون', noon: 'نون' };
+export const TRUSTED_LABEL = { amazon: 'أمازون نفسه', noon: 'noon express' };
 
 // ---------- الوقت بتوقيت القاهرة ----------
 export function cairoParts(ts = Date.now()) {
@@ -85,7 +85,7 @@ export const CATEGORIES = [
 ];
 export function defaultSettings() {
   return {
-    sites: { amazon: true, noon: true, jumia: true },
+    sites: { amazon: true, noon: true },
     cats: Object.fromEntries(CATEGORIES.map(([k]) => [k, { on: true, min: null, max: null }])),
     minDisc: 15, minRating: 4, trustedOnly: false,
     want: [], ban: ['جراب', 'اسكرينة', 'كابل', 'مستعمل'],
@@ -95,7 +95,9 @@ export function defaultSettings() {
 export function mergeSettings(s) {
   const d = defaultSettings();
   if (!s || typeof s !== 'object') return d;
-  const o = { ...d, ...s, sites: { ...d.sites, ...(s.sites || {}) }, notify: { ...d.notify, ...(s.notify || {}) }, cats: { ...d.cats } };
+  // المواقع: أمازون ونون بس (أي موقع قديم متخزن في الإعدادات بيتشال)
+  const sites = Object.fromEntries(Object.keys(d.sites).map(k => [k, (s.sites || {})[k] ?? d.sites[k]]));
+  const o = { ...d, ...s, sites, notify: { ...d.notify, ...(s.notify || {}) }, cats: { ...d.cats } };
   for (const k of Object.keys(d.cats)) o.cats[k] = { ...d.cats[k], ...((s.cats || {})[k] || {}) };
   return o;
 }

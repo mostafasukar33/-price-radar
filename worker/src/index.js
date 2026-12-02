@@ -18,6 +18,36 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 function same(a, b) { if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false; let x = 0; for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i); return x === 0; }
 const short = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
+// ---------- طلب الصفحات من هنا ----------
+// أمازون ونون بيقفلوا على سيرفرات GitHub، بس بيفتحوا عادي من شبكة كلاود فلير. فاللفّة بتطلب الصفحة من هنا وبتقراها هي.
+// صفحات أمازون مصر ونون بس (مش بروكسي مفتوح)، ومن غير أي تخزين.
+const PAGE_HOSTS = new Set(['www.amazon.eg', 'www.noon.com']);
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+async function getSitePage(target) {
+  let u; try { u = new URL(target); } catch (e) { return json({ ok: false, error: 'اللينك غلط' }, 400); }
+  if (u.protocol !== 'https:' || !PAGE_HOSTS.has(u.hostname)) return json({ ok: false, error: 'أمازون مصر ونون بس' }, 400);
+  try {
+    const r = await fetch(u.href, {
+      headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ar-EG,ar;q=0.9,en;q=0.8' },
+      redirect: 'follow', signal: AbortSignal.timeout(25000),
+    });
+    const fin = r.url ? new URL(r.url) : u;
+    if (!PAGE_HOSTS.has(fin.hostname)) { r.body?.cancel(); return json({ ok: false, error: 'الموقع حوّل لمكان تاني' }, 502); }
+    return new Response(r.body, { status: r.status, headers: { 'content-type': r.headers.get('content-type') || 'text/html; charset=utf-8', 'x-site-status': String(r.status), 'x-final-url': fin.href, 'cache-control': 'no-store' } });
+  } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 80) }, 504); }
+}
+// توكن اللفّة بيتأكد منه مرة واحدة وبعدين بيتفتكر لحد ما يخلص (علشان كل صفحة متاخدش وقت)
+const OK_TOKENS = new Map();
+async function oidcOk(token, env, workflows) {
+  const k = workflows.join(',') + '|' + token, t = OK_TOKENS.get(k);
+  if (t && t > Date.now() / 1000) return true;
+  const c = await verifyOidc(token, env, workflows);
+  if (!c) return false;
+  if (OK_TOKENS.size > 50) OK_TOKENS.clear();
+  OK_TOKENS.set(k, c.exp);
+  return true;
+}
+
 export class Radar extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -66,7 +96,7 @@ export class Radar extends DurableObject {
       if ((S && S.n >= 3) || p.tr != null) summaries[pid] = { n: S?.n || 0, avg: S?.avg || 0, tr: p.tr ?? null };
     }
     const sites = Object.keys(SITE_NAMES).filter(k => settings.sites[k]);
-    return { jobs, sites, minDisc: settings.minDisc, summaries, watch: watch.map(w => ({ id: w.id, url: w.url, site: w.site })) };
+    return { jobs, sites, minDisc: settings.minDisc, summaries, watch: watch.filter(w => SITE_NAMES[w.site]).map(w => ({ id: w.id, url: w.url, site: w.site })) };
   }
 
   // ---------- نتايج اللفّة ----------
@@ -86,7 +116,7 @@ export class Radar extends DurableObject {
       // الملخص (أقل سعر ومتوسط 30 يوم) بيتحسب مرة واحدة في اليوم لكل قسم
       if (b.sumDay !== today) {
         for (const [pid, p] of Object.entries(b.p)) {
-          if ((p.ls || 0) < today - 30) { delete b.p[pid]; continue; }
+          if ((p.ls || 0) < today - 30 || !SITE_NAMES[p.s]) { delete b.p[pid]; continue; }
           p.h = (p.h || []).filter(([d]) => d >= today - 31);
           p.S = computeSummary(p.h, today);
         }
@@ -107,7 +137,7 @@ export class Radar extends DurableObject {
       const prods = Object.entries(b.p);
       for (const o of L) {
         const p = b.p[o.pid], me = { codes: p.m.c, storage: p.m.g };
-        const peers = me.codes.length ? prods.filter(([pid, q]) => pid !== o.pid && q.s !== o.site && q.la >= now - PEER_MS && q.m && sameModel(me, { codes: q.m.c, storage: q.m.g }))
+        const peers = me.codes.length ? prods.filter(([pid, q]) => pid !== o.pid && q.s !== o.site && SITE_NAMES[q.s] && q.la >= now - PEER_MS && q.m && sameModel(me, { codes: q.m.c, storage: q.m.g }))
           .map(([, q]) => ({ site: q.s, price: q.lp, trusted: q.tr ?? null })) : [];
         const J = judge({ ...o }, p.S, p.h, peers, settings, today, cat === 'want' ? null : settings.cats[cat]);
         const v = J.verdict === 'ignored' ? 'ign' : J.verdict;
@@ -175,7 +205,9 @@ export class Radar extends DurableObject {
 
     // ---------- حالة المواقع واللفّة ----------
     state.sites = state.sites || {};
+    for (const k of Object.keys(state.sites)) if (!SITE_NAMES[k]) delete state.sites[k];
     for (const [sid, st] of Object.entries(R.status || {})) {
+      if (!SITE_NAMES[sid]) continue;
       const prev = state.sites[sid] || {};
       state.sites[sid] = { ok: !!st.ok, at: now, reason: st.reason || null, pages: st.pages || 0, items: st.items || 0, lastOk: st.ok && st.items ? now : prev.lastOk || null };
     }
@@ -196,7 +228,8 @@ export class Radar extends DurableObject {
     const stats = { hot: 0, good: 0, ign: 0 };
     for (const it of items) stats[it.v]++;
     const tracked = Object.values(state.tracked || {}).reduce((s, x) => s + x, 0);
-    return { now: Date.now(), settings, items, stats, lastRun: state.lastRun || null, sites: state.sites || {}, watch: K.watch || [], tracked, subs: (K.subs || []).length, queued: (state.queue || []).length };
+    const sites = Object.fromEntries(Object.entries(state.sites || {}).filter(([k]) => SITE_NAMES[k]));
+    return { now: Date.now(), settings, items, stats, lastRun: state.lastRun || null, sites, watch: (K.watch || []).filter(w => SITE_NAMES[w.site]), tracked, subs: (K.subs || []).length, queued: (state.queue || []).length };
   }
   saveSettings(b) {
     const s = mergeSettings(b);
@@ -218,8 +251,7 @@ export class Radar extends DurableObject {
     let site = null, url = null;
     if (/(^|\.)amazon\.eg$/.test(host)) { const a = u.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})/i); if (a) { site = 'amazon'; url = 'https://www.amazon.eg/dp/' + a[1].toUpperCase(); } }
     else if (/(^|\.)noon\.com$/.test(host) && /\/p\//.test(u.pathname)) { site = 'noon'; url = 'https://www.noon.com' + u.pathname.replace(/\/egypt-en\//, '/egypt-ar/'); }
-    else if (/(^|\.)jumia\.com\.eg$/.test(host) && /\.html$/.test(u.pathname)) { site = 'jumia'; url = 'https://www.jumia.com.eg' + u.pathname; }
-    if (!site) return { ok: false, error: 'ألزق لينك صفحة منتج من أمازون مصر أو نون أو جوميا' };
+    if (!site) return { ok: false, error: 'ألزق لينك صفحة منتج من أمازون مصر أو نون' };
     const target = Math.round(+b.target);
     if (!(target > 0)) return { ok: false, error: 'اكتب السعر اللي عاوزه' };
     const watch = this.getMany(['watch']).watch || [];
@@ -285,9 +317,11 @@ export default {
     if (path.startsWith('/api/run/')) {
       const auth = req.headers.get('authorization') || '';
       let ok = false, src = 'github';
-      if (auth.startsWith('Bearer ')) ok = !!(await verifyOidc(auth.slice(7), env, path === '/api/run/viewkey' ? ['shots.yml'] : ['scan.yml']));
+      const wf = path === '/api/run/viewkey' ? ['shots.yml'] : path === '/api/run/page' ? ['scan.yml', 'probe.yml'] : ['scan.yml'];
+      if (auth.startsWith('Bearer ')) ok = await oidcOk(auth.slice(7), env, wf);
       else if (auth.startsWith('Secret ') && env.RUN_SECRET) { ok = same(auth.slice(7), env.RUN_SECRET); src = 'home'; }
       if (!ok) return json({ ok: false, error: 'unauthorized' }, 401);
+      if (path === '/api/run/page') return getSitePage(url.searchParams.get('u') || '');
       if (path === '/api/run/plan') return json(await db.plan(src));
       if (path === '/api/run/report' && req.method === 'POST') return json(await db.report(await req.json(), url.origin, src));
       if (path === '/api/run/viewkey' && req.method === 'POST') return json(await db.viewKey());

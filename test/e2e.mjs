@@ -82,14 +82,17 @@ await step('الخطة بتلف على الأقسام (قسمين كل لفّة)
   const p1 = await run('/api/run/plan'), p2 = await run('/api/run/plan');
   assert.deepEqual(p1.jobs.map(j => j.cat), ['phones', 'laptops']);
   assert.deepEqual(p2.jobs.map(j => j.cat), ['audio', 'kitchen']);
-  assert.deepEqual(p1.sites, ['amazon', 'noon', 'jumia']);
+  assert.deepEqual(p1.sites, ['amazon', 'noon']);
   const s = (await app('/api/app')).settings;
-  s.want = ['ps5']; s.cats.laptops.on = false; s.cats.kitchen.on = false; s.sites.jumia = false;
+  assert.deepEqual(s.sites, { amazon: true, noon: true });
+  // إعدادات قديمة فيها جوميا: بتتشال ومبترجعش
+  assert.deepEqual((await app('/api/settings', { ...s, sites: { amazon: true, noon: true, jumia: true } })).settings.sites, { amazon: true, noon: true });
+  s.want = ['ps5']; s.cats.laptops.on = false; s.cats.kitchen.on = false; s.sites.noon = false;
   assert.equal((await app('/api/settings', s)).ok, true);
   const p3 = await run('/api/run/plan');
   assert.deepEqual(p3.jobs, [{ cat: 'tv', q: 'تلفزيون سمارت' }, { cat: 'beauty', q: 'برفان' }, { cat: 'want', q: 'ps5' }]);   // 11 قسم شغال، والدور واقف عند رقم 4
-  assert.deepEqual(p3.sites, ['amazon', 'noon']);
-  s.want = []; s.cats.laptops.on = true; s.cats.kitchen.on = true; s.sites.jumia = true;
+  assert.deepEqual(p3.sites, ['amazon']);
+  s.want = []; s.cats.laptops.on = true; s.cats.kitchen.on = true; s.sites.noon = true;
   await app('/api/settings', s);
 });
 
@@ -103,7 +106,7 @@ await step('الاشتراك في الإشعارات بيبعت إشعار تج�
 // لفّات على أيام (الساعة 12 الضهر بتوقيت القاهرة = 10 UTC)
 const DAY0 = Date.UTC(2026, 10, 20, 10, 0);
 const at = (day, hourCairo = 12, min = 0) => DAY0 + day * 864e5 + (hourCairo - 12) * 3600e3 + min * 60e3;
-const O = (pid, site, title, price, extra = {}) => ({ pid, site, cat: 'audio', q: 'سماعات سوني', title, url: `https://www.${site === 'amazon' ? 'amazon.eg/dp/' + pid.split(':')[1] : site === 'noon' ? 'noon.com/egypt-ar/x/' + pid.split(':')[1] + '/p/' : 'jumia.com.eg/x-' + pid.split(':')[1] + '.html'}`, image: 'https://m.media-amazon.com/images/I/61+btxzpfDL._AC_SL1500_.jpg', price, was: null, rating: 4.6, count: 1200, inStock: true, trusted: null, ...extra });
+const O = (pid, site, title, price, extra = {}) => ({ pid, site, cat: 'audio', q: 'سماعات سوني', title, url: `https://www.${site === 'amazon' ? 'amazon.eg/dp/' + pid.split(':')[1] : 'noon.com/egypt-ar/x/' + pid.split(':')[1] + '/p/'}`, image: 'https://m.media-amazon.com/images/I/61+btxzpfDL._AC_SL1500_.jpg', price, was: null, rating: 4.6, count: 1200, inStock: true, trusted: null, ...extra });
 const report = (now, obs, extra = {}) => run('/api/run/report', { now, startedAt: now - 90e3, finishedAt: now, jobs: [{ cat: 'audio', q: 'سماعات سوني' }], status: { amazon: { ok: true, pages: 1, items: obs.length }, noon: { ok: true, pages: 1, items: 1 }, jumia: { ok: false, pages: 0, items: 0, reason: 'الموقع منع (HTTP 403)' } }, obs, watch: [], ...extra });
 
 await step('5 أيام أسعار عادية: مفيش لقطات ولا إشعارات (نون بس ✅ لأنه أرخص موقع لنفس السماعة)', async () => {
@@ -131,8 +134,9 @@ await step('اليوم السادس: 🔥 لقطة + خصم وهمي + عادي 
     O('noon:N0XM5', 'noon', 'سماعة سوني WH-1000XM5 لاسلكية', 14500),
     O('amazon:B0JBL', 'amazon', 'JBL Tune 520BT Wireless On-Ear Headphones', 2000, { was: 3500 }),     // خصم وهمي
     O('amazon:B0ANK', 'amazon', 'Anker Soundcore Q20i A3004 Headphones', 2850),                         // 5% بس
-    O('noon:NHW1', 'noon', 'Huawei Watch FIT 3 Smart Watch 55020CDY', 4000, { trusted: true }),          // جديد وأرخص من جوميا بـ 13%
-    O('jumia:JHW1', 'jumia', 'هواوي ساعة ذكية Watch FIT 3 55020CDY', 4600),
+    O('noon:NHW1', 'noon', 'Huawei Watch FIT 3 Smart Watch 55020CDY', 4000, { trusted: true }),          // جديد وأرخص من أمازون بـ 13%
+    O('amazon:B0HW1', 'amazon', 'هواوي ساعة ذكية Watch FIT 3 55020CDY', 4600),
+    O('jumia:JOLD1', 'jumia', 'منتج قديم من جوميا', 100, { was: 900 }),                                  // موقع اتشال: بيتطنّش خالص
     O('amazon:B0CASE', 'amazon', 'جراب سماعة ايربودز سيليكون', 150, { was: 400 }),
   ], { watch: [{ id: watchId, ok: true, price: 12000, title: 'Sony WH-1000XM5', image: '', inStock: true }] });
   assert.deepEqual({ hot: r.hot, good: r.good, ign: r.ign }, { hot: 2, good: 0, ign: 2 });
@@ -172,11 +176,15 @@ await step('ساعات الهدوء: نزل أكتر الساعة 2 بالليل
   assert.match(got.at(-1).body, /^• Sony WH-1000XM5/);
 });
 
-await step('حالة المواقع وآخر لفّة بتظهر في الأداة', async () => {
+await step('حالة المواقع وآخر لفّة بتظهر في الأداة (وجوميا مبيظهرش خالص)', async () => {
+  await report(at(6, 10), [], { status: { amazon: { ok: true, pages: 2, items: 60 }, noon: { ok: false, pages: 0, items: 0, reason: 'الموقع مردّش خالص' }, jumia: { ok: false, reason: 'x' } } });
   const A = await app('/api/app');
-  assert.equal(A.sites.jumia.ok, false);
-  assert.equal(A.sites.jumia.reason, 'الموقع منع (HTTP 403)');
+  assert.equal(A.sites.noon.ok, false);
+  assert.equal(A.sites.noon.reason, 'الموقع مردّش خالص');
+  assert.ok(A.sites.noon.lastOk > 0);
   assert.equal(A.sites.amazon.ok, true);
+  assert.equal(A.sites.jumia, undefined);
+  assert.ok(A.items.every(i => i.site !== 'jumia'));
   assert.ok(A.lastRun.at > 0);
   assert.ok(A.tracked >= 7);
 });
@@ -189,6 +197,14 @@ await step('الإعدادات: قفل أمازون بيخفي عروضه على
   const A = await app('/api/app');
   assert.ok(A.items.every(i => i.site !== 'amazon'));
   s.sites.amazon = true; s.ban = s.ban.filter(w => w !== 'ساعة'); await app('/api/settings', s);
+});
+
+await step('طلب الصفحات من السيرفر: باللفّة بس، ولأمازون مصر ونون بس', async () => {
+  const page = (u, a = 'Secret ' + RUN_SECRET) => fetch(BASE + '/api/run/page?u=' + encodeURIComponent(u), { headers: { Authorization: a } });
+  assert.equal((await page('https://www.amazon.eg/s?k=x', 'Secret wrong')).status, 401);
+  assert.equal((await page('https://www.amazon.eg/s?k=x', 'Bearer a.b.c')).status, 401);
+  for (const u of ['https://example.com/', 'https://www.jumia.com.eg/ar/catalog/?q=x', 'http://www.amazon.eg/s?k=x', 'https://amazon.eg.evil.com/', 'nonsense'])
+    assert.equal((await page(u)).status, 400, u);
 });
 
 console.log('\nكل التجارب نجحت ✔');
