@@ -1,4 +1,4 @@
-# تجربة قراية المواقع (بتشتغل بإيدك من Actions، أو لما ملف التجربة يتغير)
+# تجربة قراية المواقع من غير ما تبعت حاجة للـ Worker (بتشتغل بإيدك من Actions، أو لما كود القراية يتغير)
 name: probe
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         default: 'سماعات سوني'
   push:
     branches: [main]
-    paths: ['.github/workflows/probe.yml', 'scraper/probe.js', 'scraper/probe2.js']
+    paths: ['scraper/lib.js', 'scraper/sites/**', '.github/workflows/probe.yml']
 permissions:
   contents: read
 jobs:
@@ -17,23 +17,16 @@ jobs:
     timeout-minutes: 15
     env:
       TZ: Africa/Cairo
+      DRY: '1'
       PROBE_QUERY: ${{ github.event.inputs.query || 'سماعات سوني' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
         working-directory: scraper
       - run: npx playwright install --with-deps chromium
         working-directory: scraper
-      - run: node probe2.js
+      - run: node scan.js
         working-directory: scraper
-      - run: node probe.js
-        working-directory: scraper
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: probe-result
-          path: scraper/probe-result.json
-          retention-days: 3

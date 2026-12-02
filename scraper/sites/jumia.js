@@ -16,7 +16,6 @@ export async function detectBlock(page, status) {
 }
 
 export async function extractSearch(page) {
-  await page.waitForSelector('article.prd', { timeout: 15000 }).catch(() => {});
   return page.$$eval('article.prd', cards => cards.map(c => {
     const q = s => c.querySelector(s);
     const txt = s => (q(s)?.textContent || '').trim();
@@ -40,7 +39,6 @@ export async function extractSearch(page) {
 }
 
 export async function extractProduct(page) {
-  await page.waitForSelector('h1', { timeout: 15000 }).catch(() => {});
   return page.evaluate(() => {
     const q = s => document.querySelector(s);
     const txt = s => (q(s)?.textContent || '').trim();

@@ -16,7 +16,6 @@ export async function detectBlock(page, status) {
 
 // نون بيحط بيانات الصفحة جوه __NEXT_DATA__، ولو ملقيناهاش بنقرا الكروت من الصفحة
 export async function extractSearch(page) {
-  await page.waitForSelector('a[href*="/p/"], [data-qa*="product"]', { timeout: 15000 }).catch(() => {});
   return page.evaluate(() => {
     const out = [];
     const seen = new Set();
@@ -44,7 +43,6 @@ export async function extractSearch(page) {
 }
 
 export async function extractProduct(page) {
-  await page.waitForSelector('h1', { timeout: 15000 }).catch(() => {});
   return page.evaluate(() => {
     const q = s => document.querySelector(s);
     const txt = s => (q(s)?.textContent || '').trim();

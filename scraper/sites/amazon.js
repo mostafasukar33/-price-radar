@@ -10,17 +10,15 @@ export const ownsUrl = u => /(^|\.)amazon\.eg$/.test(new URL(u).hostname);
 export async function detectBlock(page, status) {
   const url = page.url();
   const title = (await page.title().catch(() => '')) || '';
-  if (/validateCaptcha|\/errors\//.test(url)) return 'captcha';
+  if (/validateCaptcha|\/errors\//.test(url)) return 'captcha (منعدّيهاش)';
   const hasCaptcha = await page.$('form[action*="validateCaptcha"], #captchacharacters').catch(() => null);
-  if (hasCaptcha) return 'captcha';
-  if (/Robot Check|Sorry! Something went wrong/i.test(title)) return 'captcha';
-  if (status === 503 || status === 403 || status === 429) return 'http ' + status;
+  if (hasCaptcha) return 'captcha (منعدّيهاش)';
+  if (/Robot Check|Sorry! Something went wrong|^عذرًا!?$/i.test(title.trim())) return 'الموقع منع (صفحة عذرًا)';
   return null;
 }
 
 // بيقرا كروت نتايج البحث
 export async function extractSearch(page) {
-  await page.waitForSelector('div[data-component-type="s-search-result"]', { timeout: 15000 }).catch(() => {});
   return page.$$eval('div[data-component-type="s-search-result"][data-asin]', cards => cards.map(c => {
     const q = s => c.querySelector(s);
     const txt = s => (q(s)?.textContent || '').trim();
@@ -47,7 +45,6 @@ export async function extractSearch(page) {
 
 // صفحة المنتج: السعر والبايع والمخزن
 export async function extractProduct(page) {
-  await page.waitForSelector('#productTitle', { timeout: 15000 }).catch(() => {});
   return page.evaluate(() => {
     const q = s => document.querySelector(s);
     const txt = s => (q(s)?.textContent || '').trim();
