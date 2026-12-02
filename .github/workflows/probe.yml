@@ -1,0 +1,37 @@
+# تجربة قراية المواقع (بتشتغل بإيدك من Actions، أو لما ملف التجربة يتغير)
+name: probe
+on:
+  workflow_dispatch:
+    inputs:
+      query:
+        description: 'كلمة البحث'
+        default: 'سماعات سوني'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/probe.yml', 'scraper/probe.js']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TZ: Africa/Cairo
+      PROBE_QUERY: ${{ github.event.inputs.query || 'سماعات سوني' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+        working-directory: scraper
+      - run: npx playwright install --with-deps chromium
+        working-directory: scraper
+      - run: node probe.js
+        working-directory: scraper
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-result
+          path: scraper/probe-result.json
+          retention-days: 3
