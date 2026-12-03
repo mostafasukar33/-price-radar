@@ -91,10 +91,10 @@ await step('من غير مفتاح مفيش بيانات، واللفّة من �
   assert.equal((await (await fetch(BASE + '/manifest.webmanifest?k=wrong')).json()).start_url, '/');
 });
 
-await step('الخطة بتلف على الأقسام (قسمين كل لفّة) وكلماتك', async () => {
+await step('الخطة بتلف على الأقسام (كمبيوتر البيت 4 أقسام كل لفّة) وكلماتك', async () => {
   const p1 = await run('/api/run/plan'), p2 = await run('/api/run/plan');
-  assert.deepEqual(p1.jobs.map(j => j.cat), ['phones', 'laptops']);
-  assert.deepEqual(p2.jobs.map(j => j.cat), ['audio', 'kitchen']);
+  assert.deepEqual(p1.jobs.map(j => j.cat), ['phones', 'laptops', 'audio', 'kitchen']);
+  assert.deepEqual(p2.jobs.map(j => j.cat), ['grocery', 'appliances', 'tv', 'beauty']);
   assert.deepEqual(p1.sites, ['amazon', 'noon']);
   const s = (await app('/api/app')).settings;
   assert.deepEqual(s.sites, { amazon: true, noon: true });
@@ -103,7 +103,7 @@ await step('الخطة بتلف على الأقسام (قسمين كل لفّة)
   s.want = ['ps5']; s.cats.laptops.on = false; s.cats.kitchen.on = false; s.sites.noon = false;
   assert.equal((await app('/api/settings', s)).ok, true);
   const p3 = await run('/api/run/plan');
-  assert.deepEqual(p3.jobs, [{ cat: 'tv', q: 'تلفزيون سمارت' }, { cat: 'beauty', q: 'برفان' }, { cat: 'want', q: 'ps5' }]);   // 11 قسم شغال، والدور واقف عند رقم 4
+  assert.deepEqual(p3.jobs, [{ cat: 'home', q: 'مفرش سرير' }, { cat: 'kids', q: 'العاب اطفال' }, { cat: 'sports', q: 'مشاية كهربائية' }, { cat: 'phones', q: 'ايفون' }, { cat: 'want', q: 'ps5' }]);   // 11 قسم شغال، والدور واقف عند رقم 8، والموبايلات تاني كلمة
   assert.deepEqual(p3.sites, ['amazon']);
   s.want = []; s.cats.laptops.on = true; s.cats.kitchen.on = true; s.sites.noon = true;
   await app('/api/settings', s);
