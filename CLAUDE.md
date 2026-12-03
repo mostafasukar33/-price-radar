@@ -19,6 +19,7 @@
 | الحتة | فين | بتعمل إيه |
 |---|---|---|
 | اللفّة | `scraper/scan.js` + `scraper/lib.js` + `scraper/sites/{amazon,noon}.js` | بتاخد الخطة من الـ Worker، تطلب صفحات البحث بهدوء (6–10 ثواني بين الطلبات) **عن طريق الـ Worker** (`/api/run/page`)، تقراها جوه Chromium (Playwright، الجافاسكريبت بتاع المواقع مقفول)، وتبعت كل النتايج في طلب واحد |
+| المنبّه | `/api/tick?t=` في `worker/src/index.js` + قسم «⏰ المنبّه» في الإعدادات | جدول GitHub ممكن يتأخر ساعات. صاحب الريبو بيلزق مفتاح GitHub (fine-grained، Actions: Read and write، الريبو ده بس) في الإعدادات، فبيتحفظ في الـ Durable Object (`kv` مفتاح `gh`) ومبيرجعش للشاشة أبداً. موقع cron-job.org بيخبّط على لينك المنبّه كل 10 دقايق، والـ Worker بيعمل workflow_dispatch لـ `scan.yml` بس لو آخر لفّة عدّى عليها 25 دقيقة ومفيش لفّة لسه بادية (`state.pending`، 15 دقيقة). كتابة واحدة أو اتنين في كل لفّة بس |
 | الجدول | `.github/workflows/scan.yml` | جدول GitHub بيتأخر وبيفوّت، فهو بيخبّط كل 10 دقايق (7، 17، 27...) وبيسأل الـ Worker الأول (`plan?check=1`): اللفّة بتحصل بس لو آخر لفّة عدّى عليها 25 دقيقة (يعني كل نص ساعة تقريباً). workflow_dispatch أو تغيير `.github/run-now` = لفّة على طول (`force=1`). فيه keepalive علشان GitHub ميوقفش الجدول بعد 60 يوم |
 | التجربة | `.github/workflows/probe.yml` | بتقرا من المواقع (بنفس طريق اللفّة) وتطبع النتيجة من غير ما تبعت حاجة (`DRY=1`) |
 | الصور | `.github/workflows/shots.yml` + `test/shots.mjs` | بتصوّر الشاشات الحقيقية من اللينك المنشور (الصور بتتطبع base64 في السجل علشان تتقري بـ `gh api .../jobs/{id}/logs`) |

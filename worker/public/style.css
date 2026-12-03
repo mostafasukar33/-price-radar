@@ -150,3 +150,6 @@ input:focus { border-color: var(--accent); }
 @media (min-width: 700px) {
   main { padding-top: 20px; }
 }
+
+/* لينك المنبّه */
+.codebox { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--surface2); border: 1px solid var(--border); font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; text-align: left; user-select: all; -webkit-user-select: all; }

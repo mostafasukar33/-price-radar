@@ -39,6 +39,14 @@ async function getSitePage(target) {
     return new Response(r.body, { status: r.status, headers: { 'content-type': r.headers.get('content-type') || 'text/html; charset=utf-8', 'x-site-status': String(r.status), 'x-final-url': fin.href, 'cache-control': 'no-store' } });
   } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 80) }, 504); }
 }
+// ---------- المنبّه ----------
+// جدول GitHub بيتأخر. موقع منبّه ببلاش (cron-job.org) بيخبّط على /api/tick كل 10 دقايق، والـ Worker بيشغّل لفّة GitHub
+// بمفتاح GitHub صاحب الريبو حطه في الأداة (متخزن هنا ومبيرجعش أبداً) — بس لو آخر لفّة عدّى عليها 25 دقيقة
+const ghHeaders = token => ({ Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'price-radar' });
+const ghErr = st => st === 401 ? 'مفتاح GitHub مش شغال (يمكن خلص أو اتمسح)' : st === 403 ? 'المفتاح محتاج صلاحية Actions: Read and write' : st === 404 ? 'المفتاح مش شايف الريبو (لازم تختار -price-radar)' : 'GitHub رد بـ ' + st;
+const PENDING_MS = 15 * 60e3;
+const ghApi = env => env.GH_API || 'https://api.github.com';   // GH_API للاختبار بس (GitHub وهمي على الجهاز)   // لفّة اتطلبت ولسه مبعتتش نتيجتها
+
 // توكن اللفّة بيتأكد منه مرة واحدة وبعدين بيتفتكر لحد ما يخلص (علشان كل صفحة متاخدش وقت)
 const OK_TOKENS = new Map();
 async function oidcOk(token, env, workflows) {
@@ -82,7 +90,11 @@ export class Radar extends DurableObject {
     const settings = mergeSettings(s0), state = st0 || {}, watch = w0 || [];
     if (src === 'github' && state.lastHome && now - state.lastHome < 90 * 60e3) return { skip: true, reason: 'كمبيوتر البيت شغال' };
     if (src === 'github' && !force && state.lastRun && now - state.lastRun.at < 25 * 60e3) return { skip: true, reason: 'آخر لفّة كانت من أقل من 25 دقيقة' };
-    if (check) return { skip: false };
+    if (check) {
+      if (state.pending && now - state.pending < PENDING_MS) return { skip: true, reason: 'فيه لفّة لسه بادية' };
+      state.pending = now; this.put('state', state);
+      return { skip: false };
+    }
     state.rot = state.rot || 0; state.qi = state.qi || {}; state.wi = state.wi || 0;
     const on = CATEGORIES.map(c => c[0]).filter(c => settings.cats[c].on);
     const jobs = [];
@@ -228,7 +240,7 @@ export class Radar extends DurableObject {
   }
 
   // ---------- الأداة ----------
-  app(now = Date.now()) {
+  app(now = Date.now(), full = false, origin = '') {
     const K = this.getMany(['settings', 'state', 'snap', 'watch', 'subs']);
     const settings = mergeSettings(K.settings), state = K.state || {}, snap = K.snap || {};
     const items = Object.values(snap).filter(it => settings.sites[it.site]);
@@ -241,7 +253,7 @@ export class Radar extends DurableObject {
       const p = cairoParts(r), h = p.hour % 12 || 12;
       return [k, { ...s, reason: `${s.reason || 'منع'} — بنسيبه يرتاح لحد الساعة ${h}:${String(p.minute).padStart(2, '0')} ${p.hour < 12 ? 'الصبح' : 'بالليل'} ونرجعله لوحدنا` }];
     }));
-    return { now, settings, items, stats, lastRun: state.lastRun || null, sites, watch: (K.watch || []).filter(w => SITE_NAMES[w.site]), tracked, subs: (K.subs || []).length, queued: (state.queue || []).length };
+    return { now, settings, items, stats, lastRun: state.lastRun || null, sites, alarm: this.alarmInfo(origin, full), watch: (K.watch || []).filter(w => SITE_NAMES[w.site]), tracked, subs: (K.subs || []).length, queued: (state.queue || []).length };
   }
   saveSettings(b) {
     const s = mergeSettings(b);
@@ -300,6 +312,50 @@ export class Radar extends DurableObject {
     return { ok: true, sent: r.sent };
   }
   // مفتاح مؤقت (ربع ساعة) للتصوير من GitHub Actions، بيشوف بس ومبيعدّلش
+  // ---------- المنبّه ----------
+  alarmInfo(origin, full) {
+    const gh = this.getMany(['gh']).gh;
+    if (!full) return { on: !!gh?.token };
+    const [owner] = String(this.env.REPO || '').split('/');
+    const tokenUrl = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'radar-alarm', description: 'رادار العروض: المنبّه بيشغّل اللفّة كل نص ساعة', target_name: owner, expires_in: '366', actions: 'write' });
+    return { on: !!gh?.token, url: gh?.tick ? origin + '/api/tick?t=' + gh.tick : null, last: gh?.last || null, tickAt: this.tickAt || null, tokenUrl };
+  }
+  async saveGh(token, origin) {
+    token = String(token || '').trim();
+    if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(token)) return { ok: false, error: 'ده مش شكل مفتاح GitHub (المفروض يبدأ بـ github_pat_)' };
+    let r;
+    try { r = await fetch(`${ghApi(this.env)}/repos/${this.env.REPO}/actions/workflows/scan.yml`, { headers: ghHeaders(token) }); } catch (e) { return { ok: false, error: 'GitHub مردّش، جرّب تاني' }; }
+    if (!r.ok) return { ok: false, error: ghErr(r.status) };
+    const old = this.getMany(['gh']).gh || {};
+    this.put('gh', { token, tick: old.tick || crypto.randomUUID().replace(/-/g, ''), savedAt: Date.now(), last: null });
+    const first = await this.dispatch(Date.now());   // بيجرّب المفتاح بجد: لو مفيش لفّة قريبة بيبدأ واحدة دلوقتي
+    return { ok: true, first, alarm: this.alarmInfo(origin, true) };
+  }
+  delGh(origin) { this.sql.exec('DELETE FROM kv WHERE k = ?', 'gh'); return { ok: true, alarm: this.alarmInfo(origin, true) }; }
+  async tick(t, now = Date.now()) {
+    const gh = this.getMany(['gh']).gh;
+    if (!gh?.tick || !gh.token || !same(String(t || ''), gh.tick)) return { ok: false };
+    this.tickAt = now;   // في الذاكرة بس (من غير كتابة)
+    return this.dispatch(now);
+  }
+  async dispatch(now) {
+    const { gh, state: st0 } = this.getMany(['gh', 'state']), state = st0 || {};
+    if (!gh?.token) return { ok: false, msg: 'مفيش مفتاح GitHub' };
+    if (state.lastHome && now - state.lastHome < 90 * 60e3) return { ok: true, skip: 'كمبيوتر البيت شغال' };
+    if (state.lastRun && now - state.lastRun.at < 25 * 60e3) return { ok: true, skip: 'آخر لفّة كانت من أقل من 25 دقيقة' };
+    if (state.pending && now - state.pending < PENDING_MS) return { ok: true, skip: 'فيه لفّة لسه بادية' };
+    // بنحجز قبل ما نكلم GitHub علشان خبطتين ورا بعض ميشغّلوش لفّتين
+    state.pending = now; this.put('state', state);
+    let ok = false, msg = null;
+    try {
+      const r = await fetch(`${ghApi(this.env)}/repos/${this.env.REPO}/actions/workflows/scan.yml/dispatches`, { method: 'POST', headers: { ...ghHeaders(gh.token), 'content-type': 'application/json' }, body: JSON.stringify({ ref: 'main' }) });
+      ok = r.ok; if (!ok) msg = ghErr(r.status);
+    } catch (e) { msg = 'GitHub مردّش'; }
+    const K = this.getMany(['gh', 'state']);   // ممكن حاجة اتغيرت وإحنا مستنيين GitHub
+    if (!ok && K.state) { delete K.state.pending; this.put('state', K.state); }
+    if (K.gh) { K.gh.last = { at: now, ok, msg }; this.put('gh', K.gh); }
+    return { ok: true, dispatched: ok, msg };
+  }
   viewKey() {
     const k = crypto.randomUUID().replace(/-/g, '');
     this.put('viewkey', { k, exp: Date.now() + 15 * 60e3 });
@@ -340,14 +396,19 @@ export default {
       return json({ ok: false }, 404);
     }
 
+    // المنبّه (cron-job.org): لينك بمفتاح خاص بيه بس، ومبيعملش حاجة غير إنه يشغّل لفّة لو جه ميعادها
+    if (path === '/api/tick') { const r = await db.tick(url.searchParams.get('t')); return json(r, r.ok ? 200 : 401); }
+
     if (path.startsWith('/api/')) {
       const view = !full && key && await db.checkView(key);
       if (!full && !view) return json({ ok: false, error: 'المفتاح غلط' }, 401);
-      if (path === '/api/app' && req.method === 'GET') return json({ ok: true, vapid: env.VAPID_PUB || null, readOnly: !full, ...(await db.app((env.PUSH_TEST && +url.searchParams.get('now')) || Date.now())) });   // now للاختبار بس
+      if (path === '/api/app' && req.method === 'GET') return json({ ok: true, vapid: env.VAPID_PUB || null, readOnly: !full, ...(await db.app((env.PUSH_TEST && +url.searchParams.get('now')) || Date.now(), full, url.origin)) });   // now للاختبار بس
       if (!full || req.method !== 'POST') return json({ ok: false, error: 'مش مسموح' }, 403);
       const b = await req.json().catch(() => ({}));
       if (path === '/api/settings') return json(await db.saveSettings(b));
       if (path === '/api/watch') return json(await db.addWatch(b));
+      if (path === '/api/alarm') return json(await db.saveGh(b.token, url.origin));
+      if (path === '/api/alarm/delete') return json(await db.delGh(url.origin));
       if (path === '/api/watch/delete') return json(await db.delWatch(String(b.id || '')));
       if (path === '/api/subscribe') return json(await db.subscribe(b.sub, url.origin));
       if (path === '/api/unsubscribe') return json(await db.unsubscribe(String(b.endpoint || '')));

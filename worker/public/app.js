@@ -173,6 +173,25 @@ const CATS = [['phones', 'موبايلات وتابلت'], ['laptops', 'لابت
 const sw = (id, on, ro) => `<label class="switch"><input type="checkbox" data-k="${id}" ${on ? 'checked' : ''} ${ro ? 'disabled' : ''}><span></span></label>`;
 const seg = (id, opts, cur, ro) => `<div class="seg" data-seg="${id}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(v) === String(cur) ? 'on' : ''}" ${ro ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
 
+// المنبّه: علشان اللفّة تيجي كل نص ساعة في ميعادها (جدول GitHub لوحده بيتأخر)
+function alarmGroup() {
+  const A = D.alarm || {};
+  if (D.readOnly || !A.tokenUrl) return '';
+  if (!A.on) return `<div class="group" id="alarm"><h2>⏰ المنبّه</h2>
+    <div class="sub" style="padding:0 14px 8px">علشان اللفّة تيجي كل نص ساعة في ميعادها بالظبط. بيتعمل مرة واحدة:</div>
+    <div class="item"><div class="lbl">1. اعمل مفتاح من GitHub<small>الصفحة هتفتح متظبطة. تحت Repository access اختار «Only select repositories» واختار <b dir="ltr">-price-radar</b>، وبعدين انزل لتحت ودوس Generate token وانسخ المفتاح</small></div><a class="btn small" href="${esc(A.tokenUrl)}" target="_blank" rel="noopener noreferrer">افتح</a></div>
+    <div class="item" style="display:block"><div class="lbl">2. الزق المفتاح هنا<small>بيتحفظ في السيرفر بتاعك بس، ومبيظهرش تاني لأي حد</small></div></div>
+    <div class="addword"><input type="password" id="ghTok" dir="ltr" placeholder="github_pat_..." autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn small" id="ghSave">احفظ</button></div>
+  </div>`;
+  const last = A.last ? (A.last.ok ? `✓ آخر لفّة شغّلها ${ago(A.last.at)}` : `⚠ ${esc(A.last.msg || 'حصلت مشكلة')} (${ago(A.last.at)})`) : 'لسه مشغّلش لفّة';
+  return `<div class="group" id="alarm"><h2>⏰ المنبّه</h2>
+    <div class="item"><div class="lbl">مفتاح GitHub<small>${last}${A.tickAt ? ` · آخر خبطة ${ago(A.tickAt)}` : ''}</small></div><button class="link" id="ghDel">شيل</button></div>
+    <div class="item" style="display:block"><div class="lbl">3. لينك المنبّه<small>انسخه وحطه في موقع cron-job.org يتنفّذ كل 10 دقايق (اللفّة نفسها بتحصل كل نص ساعة بس)</small></div>
+      <div class="codebox" dir="ltr">${esc(A.url || '')}</div>
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn small" id="ghCopy">انسخ اللينك</button><a class="btn small ghost" href="https://console.cron-job.org/jobs/create" target="_blank" rel="noopener noreferrer">افتح cron-job.org</a></div></div>
+  </div>`;
+}
+
 function renderSettings() {
   const ro = false, st = D.sites;   // المفتاح المؤقت بيشوف نفس الشكل، والسيرفر هو اللي بيرفض الحفظ
   const theme = (() => { try { return localStorage.getItem('theme') || 'auto'; } catch (e) { return 'auto'; } })();
@@ -186,6 +205,7 @@ function renderSettings() {
     <div class="group"><h2>المواقع</h2>
       ${Object.keys(SITES).map(s => `<div class="item"><div class="lbl">${SITES[s]}<small>${!st[s] ? 'لسه متقراش' : st[s].ok ? `✓ اتقرى ${ago(st[s].at)} — ${st[s].items} منتج` : `مقفول: ${esc(st[s].reason || '')}`}</small></div>${sw('site:' + s, S.sites[s], ro)}</div>`).join('')}
     </div>
+    ${alarmGroup()}
     <div class="group"><h2><span>الأقسام</span>${ro ? '' : `<span><button class="btn small ghost" id="allOn">شغّل الكل</button> <button class="btn small ghost" id="allOff">اقفل الكل</button></span>`}</h2>
       ${CATS.map(([c, n]) => `<div class="item"><div class="lbl">${n}
         <div class="range">من <input type="number" inputmode="numeric" min="0" data-r="${c}:min" value="${S.cats[c].min ?? ''}" placeholder="أي سعر" ${ro ? 'disabled' : ''}> لحد <input type="number" inputmode="numeric" min="0" data-r="${c}:max" value="${S.cats[c].max ?? ''}" placeholder="أي سعر" ${ro ? 'disabled' : ''}> ج</div></div>${sw('cat:' + c, S.cats[c].on, ro)}</div>`).join('')}
@@ -195,7 +215,7 @@ function renderSettings() {
       <div class="item"><div class="lbl">أقل تقييم</div>${seg('minRating', [[3.5, '⭐3.5'], [4, '⭐4'], [4.5, '⭐4.5']], S.minRating, ro)}</div>
       <div class="item"><div class="lbl">بايع موثوق بس<small>أمازون نفسه، noon express</small></div>${sw('trustedOnly', S.trustedOnly, ro)}</div>
     </div>
-    ${words('want', '🔎 دوّرلي على', 'كل لفّة بتدوّر على كلمة منهم في المواقع التلاتة')}
+    ${words('want', '🔎 دوّرلي على', 'كل لفّة بتدوّر على كلمة منهم في أمازون ونون')}
     ${words('ban', '🚫 طنّش أي حاجة فيها', 'أي منتج اسمه فيه كلمة من دول بيتطنّش')}
     <div class="group"><h2>الإشعارات</h2>
       <div class="item"><div class="lbl">الإشعارات على الموبايل ده<small>${pushState === 'on' ? '✓ شغالة' : pushState === 'denied' ? 'مقفولة من إعدادات الموبايل' : pushState === 'unsupported-ios-browser' ? 'ضيف الأداة للشاشة الرئيسية الأول' : pushState === 'unsupported' ? 'المتصفح ده مبيدعمش الإشعارات' : 'مش متفعّلة'}</small></div>
@@ -247,6 +267,23 @@ function bindSettings() {
     b.onclick = add; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
   });
   if ($('#pushBtn2')) $('#pushBtn2').onclick = enablePush;
+  if ($('#ghSave')) $('#ghSave').onclick = async () => {
+    const t = $('#ghTok').value.trim(); if (!t) return toast('الزق المفتاح الأول');
+    $('#ghSave').disabled = true;
+    const r = await api('/api/alarm', { token: t });
+    $('#ghSave').disabled = false;
+    if (!r.ok) return toast(r.error || 'محصلش حفظ، جرّب تاني', 4500);
+    D.alarm = r.alarm; renderSettings(); $('#alarm')?.scrollIntoView({ block: 'center' });
+    toast(r.first?.dispatched ? 'اتحفظ ✓ وبدأت لفّة دلوقتي. فاضل تحط اللينك في cron-job.org' : r.first?.msg ? '⚠ اتحفظ بس: ' + r.first.msg : 'اتحفظ ✓ فاضل تحط اللينك في cron-job.org', 5000);
+  };
+  if ($('#ghCopy')) $('#ghCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(D.alarm.url); toast('اتنسخ ✓'); }
+    catch (e) { const r = document.createRange(); r.selectNodeContents($('.codebox')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('علّم على اللينك وانسخه'); }
+  };
+  if ($('#ghDel')) $('#ghDel').onclick = async () => {
+    if (!confirm('تشيل مفتاح GitHub؟ المنبّه هيقف واللفّة هتمشي على جدول GitHub بس')) return;
+    const r = await api('/api/alarm/delete', {}); if (r.ok) { D.alarm = r.alarm; renderSettings(); toast('اتشال'); }
+  };
   if ($('#testPush')) $('#testPush').onclick = async () => { const r = await api('/api/test-push', {}); toast(r.ok && r.sent ? 'اتبعت ✓ هيوصلك حالاً' : 'موصلش، جرّب تفعّل الإشعارات تاني'); };
 }
 function openSettings() { renderSettings(); $('#settings').hidden = false; document.body.style.overflow = 'hidden'; }

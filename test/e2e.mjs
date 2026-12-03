@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 8799, PUSH_PORT = 8798, BASE = `http://127.0.0.1:${PORT}`;
+const PORT = 8799, PUSH_PORT = 8798, GH_PORT = 8796, BASE = `http://127.0.0.1:${PORT}`;
 const APP_KEY = 'test-app-key-123', RUN_SECRET = 'test-run-secret';
 const subtle = crypto.subtle;
 const b64u = a => Buffer.from(a).toString('base64url');
@@ -20,7 +20,7 @@ const VAPID_PUB = b64u(await subtle.exportKey('raw', vapid.publicKey));
 const ua = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
 const uaPub = new Uint8Array(await subtle.exportKey('raw', ua.publicKey));
 const auth = crypto.getRandomValues(new Uint8Array(16));
-writeFileSync(join(ROOT, 'worker/.dev.vars'), `APP_KEY=${APP_KEY}\nRUN_SECRET=${RUN_SECRET}\nPUSH_TEST=1\nVAPID_JWK=${JSON.stringify(await subtle.exportKey('jwk', vapid.privateKey))}\n`);
+writeFileSync(join(ROOT, 'worker/.dev.vars'), `APP_KEY=${APP_KEY}\nRUN_SECRET=${RUN_SECRET}\nPUSH_TEST=1\nGH_API=http://127.0.0.1:${GH_PORT}\nVAPID_JWK=${JSON.stringify(await subtle.exportKey('jwk', vapid.privateKey))}\n`);
 
 // سيرفر الإشعارات الوهمي: بيفك التشفير (RFC 8291) ويتأكد من توقيع VAPID
 const got = [];
@@ -52,12 +52,24 @@ const pushServer = createServer((req, res) => {
   });
 }).listen(PUSH_PORT);
 
+// GitHub وهمي: بيقبل مفتاح واحد بس، وبيسجّل طلبات تشغيل اللفّة
+const GOOD_TOKEN = 'github_pat_' + 'A'.repeat(30), dispatches = [];
+const ghServer = createServer((req, res) => {
+  const chunks = []; req.on('data', c => chunks.push(c)); req.on('end', () => {
+    const okTok = req.headers.authorization === 'Bearer ' + GOOD_TOKEN && req.headers['user-agent'] === 'price-radar';
+    if (!okTok) return res.writeHead(401).end('{}');
+    if (req.method === 'GET' && req.url === '/repos/mostafasukar33/-price-radar/actions/workflows/scan.yml') return res.writeHead(200).end('{"state":"active"}');
+    if (req.method === 'POST' && req.url === '/repos/mostafasukar33/-price-radar/actions/workflows/scan.yml/dispatches') { dispatches.push(JSON.parse(Buffer.concat(chunks).toString())); return res.writeHead(204).end(); }
+    res.writeHead(404).end('{}');
+  });
+}).listen(GH_PORT);
+
 // الـ Worker
 const persist = mkdtempSync(join(tmpdir(), 'radar-'));
 const wr = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', persist, '--var', `VAPID_PUB:${VAPID_PUB}`, '--show-interactive-dev-session=false'], { cwd: join(ROOT, 'worker'), detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CLOUDFLARE_API_TOKEN: '', WRANGLER_SEND_METRICS: 'false' } });
 let wlog = ''; wr.stdout.on('data', d => wlog += d); wr.stderr.on('data', d => wlog += d);
 // بنقفل السيرفر بكل اللي تحته (من غير كده بيفضل شغال ويرد على التجربة الجاية بالكود القديم)
-const stop = () => { try { process.kill(-wr.pid, 'SIGTERM'); } catch (e) { try { wr.kill('SIGTERM'); } catch (e2) {} } pushServer.close(); };
+const stop = () => { try { process.kill(-wr.pid, 'SIGTERM'); } catch (e) { try { wr.kill('SIGTERM'); } catch (e2) {} } pushServer.close(); ghServer.close(); };
 process.on('exit', stop);
 for (let i = 0; ; i++) {
   try { const r = await fetch(BASE + '/'); if (r.ok) break; } catch (e) {}
@@ -217,6 +229,37 @@ await step('طلب الصفحات من السيرفر: باللفّة بس، و�
   assert.equal((await page('https://www.amazon.eg/s?k=x', 'Bearer a.b.c')).status, 401);
   for (const u of ['https://example.com/', 'https://www.jumia.com.eg/ar/catalog/?q=x', 'http://www.amazon.eg/s?k=x', 'https://amazon.eg.evil.com/', 'nonsense'])
     assert.equal((await page(u)).status, 400, u);
+});
+
+await step('المنبّه: مفتاح GitHub بيتحفظ ومبيرجعش، واللينك بيشغّل لفّة بس لو جه ميعادها', async () => {
+  let A = await app('/api/app');
+  assert.equal(A.alarm.on, false); assert.equal(A.alarm.url, null);
+  assert.match(A.alarm.tokenUrl, /^https:\/\/github\.com\/settings\/personal-access-tokens\/new\?.*target_name=mostafasukar33.*actions=write/);
+  assert.match((await app('/api/alarm', { token: 'hello' })).error, /مش شكل مفتاح GitHub/);
+  assert.equal((await app('/api/alarm', { token: 'github_pat_' + 'B'.repeat(30) })).error, 'مفتاح GitHub مش شغال (يمكن خلص أو اتمسح)');
+  assert.equal(dispatches.length, 0);
+  const r = await app('/api/alarm', { token: GOOD_TOKEN });
+  assert.equal(r.ok, true); assert.equal(r.first.dispatched, true);   // آخر لفّة في التجربة قديمة → بدأت لفّة على طول
+  assert.deepEqual(dispatches, [{ ref: 'main' }]);
+  assert.match(r.alarm.url, /^http:\/\/127\.0\.0\.1:8799\/api\/tick\?t=[0-9a-f]{32}$/);
+  A = await app('/api/app');
+  assert.ok(!JSON.stringify(A).includes(GOOD_TOKEN), 'المفتاح مبيرجعش للشاشة');
+  assert.equal(A.alarm.last.ok, true);
+  const tick = t => fetch(BASE + '/api/tick?t=' + t);
+  assert.equal((await tick('wrong')).status, 401);
+  const t1 = await (await tick(r.alarm.url.split('t=')[1])).json();
+  assert.equal(t1.skip, 'فيه لفّة لسه بادية');   // لسه طالبين لفّة من ثواني
+  assert.deepEqual(await run('/api/run/plan?check=1'), { skip: true, reason: 'فيه لفّة لسه بادية' });   // وجدول GitHub كمان ميشغّلش لفّة تانية
+  assert.equal(dispatches.length, 1);
+  assert.ok((await app('/api/app')).alarm.tickAt > 0);
+  // لفّة خلصت وبعتت نتيجتها (التجربة بتبعت زي كمبيوتر البيت) → المنبّه مبيشغّلش لفّة تانية
+  await run('/api/run/report', { startedAt: Date.now() - 60e3, finishedAt: Date.now(), jobs: [], status: {}, obs: [], watch: [] });
+  assert.equal((await (await tick(r.alarm.url.split('t=')[1])).json()).skip, 'كمبيوتر البيت شغال');
+  assert.equal(dispatches.length, 1);
+  // نفس اللينك بيفضل لو المفتاح اتغيّر، وبيقف لو المفتاح اتشال
+  assert.equal((await app('/api/alarm', { token: GOOD_TOKEN })).alarm.url, r.alarm.url);
+  assert.equal((await app('/api/alarm/delete', {})).alarm.on, false);
+  assert.equal((await tick(r.alarm.url.split('t=')[1])).status, 401);
 });
 
 console.log('\nكل التجارب نجحت ✔');
