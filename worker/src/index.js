@@ -318,7 +318,7 @@ export class Radar extends DurableObject {
     if (!full) return { on: !!gh?.token };
     const [owner] = String(this.env.REPO || '').split('/');
     const tokenUrl = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({ name: 'radar-alarm', description: 'رادار العروض: المنبّه بيشغّل اللفّة كل نص ساعة', target_name: owner, expires_in: '366', actions: 'write' });
-    return { on: !!gh?.token, url: gh?.tick ? origin + '/api/tick?t=' + gh.tick : null, last: gh?.last || null, tickAt: this.tickAt || null, tokenUrl };
+    return { on: !!gh?.token, url: gh?.tick ? origin + '/api/tick?t=' + gh.tick : null, last: gh?.last || null, tickAt: gh?.tickAt || null, tokenUrl };
   }
   async saveGh(token, origin) {
     token = String(token || '').trim();
@@ -335,7 +335,7 @@ export class Radar extends DurableObject {
   async tick(t, now = Date.now()) {
     const gh = this.getMany(['gh']).gh;
     if (!gh?.tick || !gh.token || !same(String(t || ''), gh.tick)) return { ok: false };
-    this.tickAt = now;   // في الذاكرة بس (من غير كتابة)
+    gh.tickAt = now; this.put('gh', gh);   // بيتحفظ علشان يبان في الأداة (كتابة صغيرة كل 10 دقايق)
     return this.dispatch(now);
   }
   async dispatch(now) {
