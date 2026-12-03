@@ -120,23 +120,32 @@ test('أقل خصم حقيقي 30%: نفس الـ 850 بقت ✅ مش 🔥', () 
 test('كود الموديل والمساحة: مطابقة دقيقة بس', () => {
   const a = extractModel('Sony WH-1000XM5 Wireless Noise Cancelling Headphones, Black');
   const b = extractModel('سماعة سوني WH-1000XM5 لاسلكية بخاصية الغاء الضوضاء');
-  assert.deepEqual(a, { codes: ['WH-1000XM5'], storage: null });
+  assert.deepEqual(a, { codes: ['WH-1000XM5'], storage: null, cpu: [] });
   assert.ok(sameModel(a, b));
   const s256 = extractModel('Samsung Galaxy A55 5G, 8GB RAM, 256GB, SM-A556E');
   const s128 = extractModel('سامسونج جالاكسي A55 SM-A556E رام 8 جيجا 128 جيجا');
-  assert.deepEqual(s256, { codes: ['SM-A556E'], storage: 256 });
+  assert.deepEqual(s256, { codes: ['SM-A556E'], storage: 256, cpu: [] });
   assert.equal(s128.storage, 128);
   assert.equal(sameModel(s256, s128), false);                    // نفس الموديل بمساحة مختلفة
   assert.equal(sameModel(s256, extractModel('Galaxy SM-A556E 256GB Awesome Navy')), true);
   assert.equal(sameModel(s256, extractModel('Galaxy SM-A556E')), false);                 // واحد كاتب المساحة والتاني لأ
-  assert.deepEqual(extractModel('Lenovo IdeaPad Slim 3 15IRH8 i5-13420H 16GB 512GB SSD RTX4050'), { codes: ['15IRH8'], storage: 512 });
+  assert.deepEqual(extractModel('Lenovo IdeaPad Slim 3 15IRH8 i5-13420H 16GB 512GB SSD RTX4050'), { codes: ['15IRH8'], storage: 512, cpu: ['13420H'] });
   // دقة الشاشة وويندوز والمعالج مش موديل: لابتوبين مختلفين مكتوب فيهم 1920X1080 مش نفس الموديل
   assert.deepEqual(extractModel('ديل لابتوب فوسترو 3530 بشاشة 15.6 بوصة بدقة Full HD (1920X1080)، معالج انتل كور i7-1355U').codes, []);
   assert.deepEqual(extractModel('Dell Latitude 3450 Laptop 14 inch FHD 1920x1080 Intel Core Ultra 5 125U 16GB 512GB SSD Win11').codes, []);
   assert.deepEqual(extractModel('Smart TV 55 inch 4K UHD 3840x2160 HDR10 Android').codes, []);
   assert.deepEqual(extractModel('Lenovo V15 G4 Celeron N4500 Core5-120U Helio-G99 Wifi Router AX3000 PD20W').codes, []);
   assert.deepEqual(extractModel('HP Victus 15-fa1093dx RTX4050 1920x1080 Win 11').codes, ['15-FA1093DX']);
-  assert.deepEqual(extractModel('Apple iPhone 15 Pro Max 256GB'), { codes: [], storage: 256 });
+  // المعالج مش موديل، ونفس الموديل بمعالج مختلف مش نفس المنتج
+  assert.deepEqual(extractModel('ديل لابتوب لاتيتيود 3450 بدقة Full HD (1920X1080)، مع معالج إنتل كور ألترا 7-155U/ذاكرة 16 جيجابايت DDR5/512 جيجابايت SSD').codes, []);
+  const p7 = extractModel('ديل لابتوب برو 16 PC16250 مع معالج Core Ultra 7-265U/16GB DDR5/512GB'), p5 = extractModel('Dell Pro 16 PC16250 Laptop Intel Core Ultra 5 235U 16GB 512GB SSD');
+  assert.deepEqual(p7.cpu, ['265U']); assert.deepEqual(p5.cpu, ['235U']);
+  assert.equal(sameModel(p7, p5), false);
+  assert.equal(sameModel(p7, extractModel('Dell Pro 16 PC16250 Core Ultra 7 265U 512GB SSD')), true);
+  assert.equal(sameModel(p7, extractModel('Dell Pro 16 PC16250 512GB SSD')), true);   // واحد مش كاتب المعالج: بنعتمد على الموديل والمساحة
+  assert.deepEqual(extractModel('Lenovo IdeaPad i7-1355U R7-7840HS 13620H').cpu, ['1355U', '7840HS', '13620H']);
+  assert.deepEqual(extractModel('JBL Tune 520BT').cpu, []);
+  assert.deepEqual(extractModel('Apple iPhone 15 Pro Max 256GB'), { codes: [], storage: 256, cpu: [] });
   assert.ok(sameModel(extractModel('قلاية هوائية فيليبس HD9252 سعة 4.1 لتر، 1400 وات'), extractModel('Philips Essential Airfryer HD9252/90, 4.1L, 1400W')));   // مفيش كود → مفيش مقارنة
 });
 

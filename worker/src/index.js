@@ -11,7 +11,7 @@ const KEEP_ITEM_MS = 12 * 3600e3;    // العرض بيفضل ظاهر 12 ساع
 const PEER_MS = 36 * 3600e3;         // سعر الموقع التاني بيتحسب لو شفناه في آخر 36 ساعة
 const MAX_PRODUCTS_PER_CAT = 1500;
 const MAX_WATCH = 20;
-const MODEL_V = 2;                   // لما قواعد كود الموديل تتغير (shared/judge.js) الرقم ده بيزيد، وكل منتج بيتحسب كوده من جديد أول ما يتشاف
+const MODEL_V = 3;                   // لما قواعد كود الموديل تتغير (shared/judge.js) الرقم ده بيزيد، وكل منتج بيتحسب كوده من جديد أول ما يتشاف
 // لو موقع منع لفّتين ورا بعض بنسيبه يرتاح (منطلبش منه حاجة خالص): ساعة، وبعدين ساعتين، وبعدين 4 ساعات بالكتير. أول ما يتقرى تاني العدّاد بيتصفّر
 const restMs = fails => fails >= 2 ? Math.min(3600e3 * 2 ** (fails - 2), 4 * 3600e3) : 0;
 const restUntil = s => s && !s.ok && s.fails >= 2 ? s.at + restMs(s.fails) : 0;
@@ -150,7 +150,7 @@ export class Radar extends DurableObject {
       for (const o of L) {
         const p = b.p[o.pid] || (b.p[o.pid] = { h: [], S: null });
         Object.assign(p, { t: o.title, u: o.url, i: o.image, s: o.site, lp: o.price, la: now, ls: today });
-        if (!p.m || p.mt !== o.title || p.mv !== MODEL_V) { const m = extractModel(o.title); p.m = { c: m.codes, g: m.storage }; p.mt = o.title; p.mv = MODEL_V; }
+        if (!p.m || p.mt !== o.title || p.mv !== MODEL_V) { const m = extractModel(o.title); p.m = { c: m.codes, g: m.storage, u: m.cpu }; p.mt = o.title; p.mv = MODEL_V; }
         if (o.trusted === true || o.trusted === false) { p.tr = o.trusted; p.trd = today; }
         else if (p.tr != null && today - (p.trd || 0) <= 7) o.trusted = p.tr;
         const last = p.h[p.h.length - 1];
@@ -159,8 +159,8 @@ export class Radar extends DurableObject {
       // الحكم
       const prods = Object.entries(b.p);
       for (const o of L) {
-        const p = b.p[o.pid], me = { codes: p.m.c, storage: p.m.g };
-        const peers = me.codes.length ? prods.filter(([pid, q]) => pid !== o.pid && q.s !== o.site && SITE_NAMES[q.s] && q.la >= now - PEER_MS && q.m && sameModel(me, { codes: q.m.c, storage: q.m.g }))
+        const p = b.p[o.pid], me = { codes: p.m.c, storage: p.m.g, cpu: p.m.u };
+        const peers = me.codes.length ? prods.filter(([pid, q]) => pid !== o.pid && q.s !== o.site && SITE_NAMES[q.s] && q.la >= now - PEER_MS && q.m && sameModel(me, { codes: q.m.c, storage: q.m.g, cpu: q.m.u }))
           .map(([, q]) => ({ site: q.s, price: q.lp, trusted: q.tr ?? null })) : [];
         const J = judge({ ...o }, p.S, p.h, peers, settings, today, cat === 'want' ? null : settings.cats[cat]);
         const other = peers.reduce((m, q) => !m || q.price < m.price ? q : m, null), S = p.S && p.S.n >= 3 ? p.S : null;

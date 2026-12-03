@@ -24,7 +24,10 @@ const NOT_MODEL = [
   /^ANC\d*/, /^FHD/, /^UHD/, /^QLED/, /^OLED/, /^A\d{2}$/, /^M\d$/, /^S\d{2}$/, /^20\d{2}[A-Z]?$/,
   // حاجات مكتوبة في أسامي منتجات كتير مختلفة (مش موديل): دقة الشاشة 1920X1080، ويندوز WIN11، HDR10، معالجات (N5100، CORE5، ULTRA7، HELIO-G99)، سرعة راوتر AX3000، شحن PD20W
   /^\d{3,4}X\d{3,4}$/, /^WIN(DOWS)?-?\d+/, /^HDR\d+/, /^N\d{3,4}$/, /^J\d{4}$/, /^CORE-?\d/, /^ULTRA-?\d/, /^HELIO/, /^DIMENSITY/, /^SNAPDRAGON/, /^A[CX]\d{3,5}$/, /^PD\d+W?$/,
+  /^[UR]?\d{1,2}-\d{3,5}[A-Z]{0,2}$/,   // معالج مكتوب «ألترا 7-155U» أو «U7-155H»
 ];
+// المعالج (للابتوب): لو الاتنين مكتوب فيهم معالج ومختلف يبقوا مش نفس المنتج حتى لو نفس كود الموديل
+const CPU = /^(?:(?:I|R|U|RYZEN|ULTRA|CORE)?\d{1,2}-)?(\d{3,5}(?:U|H|HS|HX|HK|P|K|KF|F|G\d))$/;
 function isModelCode(tok) {
   if (tok.length < 5) return false;
   if (!/[A-Z]/.test(tok) || !/\d/.test(tok)) return false;
@@ -36,6 +39,7 @@ export function extractModel(title) {
   const t = String(title || '').toUpperCase().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
   const toks = t.split(/[^A-Z0-9-]+/).map(x => x.replace(/^-+|-+$/g, '')).filter(Boolean);
   const codes = [...new Set(toks.filter(isModelCode))];
+  const cpu = [...new Set(toks.map(x => (CPU.exec(x) || [])[1]).filter(Boolean))];
   // المساحة: أكبر رقم جيجا/تيرا مكتوب (الرامات أصغر منها)
   let storage = null;
   const re = /(\d+(?:\.\d+)?)\s*(GB|TB|جيجا|جيجابايت|تيرا|تيرابايت)(?![A-Z])/gi;
@@ -44,12 +48,13 @@ export function extractModel(title) {
     const gb = parseFloat(m[1]) * (/T|تيرا/i.test(m[2]) ? 1024 : 1);
     if (gb >= 16 && (storage == null || gb > storage)) storage = gb;
   }
-  return { codes, storage };
+  return { codes, storage, cpu };
 }
-// مطابقة دقيقة: كود موديل مشترك، ونفس المساحة (لو مكتوبة في واحد لازم تبقى مكتوبة ونفس الرقم في التاني)
+// مطابقة دقيقة: كود موديل مشترك، ونفس المساحة (لو مكتوبة في واحد لازم تبقى مكتوبة ونفس الرقم في التاني)، ولو الاتنين مكتوب فيهم معالج لازم يبقى نفسه
 export function sameModel(a, b) {
   if (!a || !b || !a.codes?.length || !b.codes?.length) return false;
   if ((a.storage ?? null) !== (b.storage ?? null)) return false;
+  if (a.cpu?.length && b.cpu?.length && !a.cpu.some(c => b.cpu.includes(c))) return false;
   return a.codes.some(c => b.codes.includes(c));
 }
 
