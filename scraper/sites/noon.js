@@ -60,3 +60,19 @@ export async function extractProduct(page) {
 }
 
 export const trustedSeller = p => !!p.express;
+
+// للتجربة بس (DRY): شكل الصور في أول كام كارت، وفين بيانات الصورة الحقيقية في الصفحة
+export async function debugPage(page, raw) {
+  return page.evaluate(sku => {
+    const imgs = [...document.querySelectorAll('a[href*="/p/"] img')].slice(0, 6).map(i => Object.fromEntries([...i.attributes].map(a => [a.name, a.value.slice(0, 200)])));
+    const sources = [...document.querySelectorAll('a[href*="/p/"] source, a[href*="/p/"] noscript')].slice(0, 4).map(x => x.outerHTML.slice(0, 400));
+    const html = document.documentElement.outerHTML;
+    const near = [];
+    let i = -1;
+    while (sku && near.length < 4 && (i = html.indexOf(sku, i + 1)) !== -1) near.push(html.slice(Math.max(0, i - 250), i + 350));
+    const keys = (html.match(/image_?[kK]ey[^,]{0,120}/g) || []).slice(0, 5);
+    const cdn = [...new Set((html.match(/https?:\/\/[a-z0-9.]*nooncdn\.com\/[^"'\s)\\]{0,160}/g) || []))].slice(0, 12);
+    const scripts = [...document.scripts].map(s => (s.id || s.type || 'inline') + ':' + s.textContent.length).slice(0, 30);
+    return { imgs, sources, near, keys, cdn, scripts, htmlLen: html.length };
+  }, raw[0]?.sku);
+}

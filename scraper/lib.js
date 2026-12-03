@@ -34,27 +34,40 @@ async function serverHtml(url) {
   try {
     const r = await fetch(VIA.worker + '/api/run/page?u=' + encodeURIComponent(url), { headers: { Authorization: await VIA.auth() }, signal: AbortSignal.timeout(45000) });
     const st = r.headers.get('x-site-status');
-    if (!st) return { status: 0, html: '', error: 'سيرفر الأداة رد بـ ' + r.status + ' ' + (await r.text()).slice(0, 60) };
+    if (!st) return { status: 0, html: '', serverDown: true, error: 'سيرفر الأداة رد بـ ' + r.status + ' ' + (await r.text()).slice(0, 60) };
     return { status: +st, html: await r.text(), finalUrl: r.headers.get('x-final-url') || url };
   } catch (e) {
-    return { status: 0, html: '', error: 'سيرفر الأداة: ' + String(e.cause?.code || e.message).slice(0, 60) };
+    return { status: 0, html: '', serverDown: true, error: 'سيرفر الأداة: ' + String(e.cause?.code || e.message).slice(0, 60) };
   }
 }
-// الصفحة الحقيقية دايماً كبيرة (أكتر من 100 ألف حرف). الصفحة الصغيرة اللي رجعت 200 = الموقع رجّع صفحة فاضية بدل المنتجات
+// الصفحة الحقيقية دايماً كبيرة (أكتر من 100 ألف حرف). الصفحة الصغيرة اللي رجعت 200 = الموقع رجّع صفحة «اتأكد إنك مش روبوت» أو صفحة فاضية بدل المنتجات
 const looksReal = r => r.status === 200 && r.html.length > 20000;
-// بيجرب أكتر من طريق: على GitHub سيرفر الأداة الأول (ومرة كمان لو مفتحتش) وبعدين طلب مباشر، وعلى كمبيوتر البيت العكس
+const pageTitle = html => ((html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+const pageText = html => html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+// مرة واحدة بس. لو الموقع رفض مبنعيدش على طول (الطلبات المتلاحقة بعد الرفض بتخلي الموقع يشك أكتر):
+// اللفّة نفسها بترجع للصفحة دي في آخرها بعد استراحة. بنعيد على طول بس لو سيرفر الأداة نفسه مردّش
+// على GitHub: سيرفر الأداة بس (الطلب المباشر من GitHub أمازون بيرفضه دايماً ونون مبيردّش عليه خالص). على كمبيوتر البيت: مباشر، ولو اترفض سيرفر الأداة
 export async function fetchHtml(url) {
-  const ways = !VIA ? ['direct'] : VIA.first ? ['server', 'server', 'direct'] : ['direct', 'server'];
-  let first = null;
-  for (let i = 0; i < ways.length; i++) {
-    if (i) await sleep(3000 + Math.random() * 3000);
-    const r = ways[i] === 'server' ? await serverHtml(url) : await directHtml(url);
-    r.via = ways[i];
-    if (looksReal(r) || (r.status >= 400 && r.status < 500 && r.status !== 403 && r.status !== 429)) return r;   // 404 مثلاً: المنتج اتشال، مفيش داعي نعيد
-    if (r.status === 200) Object.assign(r, { status: 0, error: 'الموقع رجّع صفحة فاضية (' + r.html.length + ' حرف)', html: '' });
-    first = first || r;
+  let r;
+  if (!VIA) r = { ...(await directHtml(url)), via: 'direct' };
+  else if (VIA.first) {
+    r = await serverHtml(url);
+    if (r.serverDown) { await sleep(3000 + Math.random() * 3000); r = await serverHtml(url); }
+    r.via = 'server';
+  } else {
+    r = { ...(await directHtml(url)), via: 'direct' };
+    if (!looksReal(r) && !(r.status >= 400 && r.status < 500 && r.status !== 403 && r.status !== 429)) {
+      await sleep(3000 + Math.random() * 3000);
+      const s = await serverHtml(url);
+      if (looksReal(s) || !r.status) r = { ...s, via: 'server' };
+    }
   }
-  return first;
+  if (r.status === 200 && !looksReal(r)) {
+    const title = pageTitle(r.html), robot = /validateCaptcha|captcha|robot|continue shopping|automated access/i.test(r.html);
+    console.log(`  (صفحة صغيرة ${r.html.length} حرف من ${new URL(url).hostname}: «${title}» — ${pageText(r.html).slice(0, 120)})`);
+    Object.assign(r, { status: 0, html: '', error: robot ? 'الموقع طلب يتأكد إننا مش روبوت (مبنحاولش نعدّيها)' : 'الموقع رجّع صفحة فاضية من غير منتجات' });
+  }
+  return r;
 }
 
 // بيفتح الـ HTML اللي جالنا جوه Chromium على نفس عنوانه (من غير ما يطلب أي حاجة تانية من الموقع) ويقرا منه
@@ -70,8 +83,11 @@ export async function loadInto(context, url, html) {
 // الصفحة: طلب + قراية + كشف المنع
 export async function getPage(context, url, site) {
   const r = await fetchHtml(url);
-  if (!r.status) return { ok: false, blocked: true, reason: /^(سيرفر|الموقع رجّع)/.test(r.error) ? r.error : /timeout|abort/i.test(r.error) ? 'الموقع مردّش خالص (بيقفل الطلب من غير رد)' : 'الموقع مردّش (' + r.error + ')' };
-  if (r.status === 403 || r.status === 429 || r.status === 503) return { ok: false, blocked: true, reason: 'الموقع منع (HTTP ' + r.status + ')', status: r.status };
+  if (!r.status) return { ok: false, blocked: true, reason: /^(سيرفر|الموقع)/.test(r.error) ? r.error : /timeout|abort/i.test(r.error) ? 'الموقع مردّش خالص' : 'الموقع مردّش (' + r.error + ')' };
+  if (r.status === 403 || r.status === 429 || r.status === 503) {
+    console.log(`  (الموقع رفض ${r.status}: «${pageTitle(r.html)}» — ${pageText(r.html).slice(0, 120)})`);
+    return { ok: false, blocked: true, reason: 'الموقع رفض الطلب (' + r.status + ')', status: r.status };
+  }
   const page = await loadInto(context, r.finalUrl || url, r.html);
   const reason = await site.detectBlock(page, r.status);
   if (reason) { await page.close(); return { ok: false, blocked: true, reason, status: r.status }; }
