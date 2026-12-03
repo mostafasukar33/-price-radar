@@ -64,10 +64,14 @@ const thumb = (u, cat) => { const i = realImg(u), ph = `<span class="ph">${CAT_I
 // الوقت بالساعة (للراحة)
 const clock = ts => { const d = new Date(ts), h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'الصبح' : 'بالليل'}`; };
 
+// الموقع «مقفول» بس لو رفض لفّتين ورا بعض، أو بقاله أكتر من ساعة ونص متقراش. أمازون بيرفض لفّة من كل 4–5 لوحده
+// وبيرجع يفتح اللفّة اللي بعدها، فلفّة واحدة رفضت = أسعاره لسه جديدة (من نص ساعة) ومش محتاجين نقلق
+const siteDown = st => !!st && !st.ok && ((st.fails || 0) >= 2 || !st.lastOk || Date.now() - st.lastOk > 90 * 60e3);
+
 function render() {
   const lr = D.lastRun;
   const on = Object.keys(SITES).filter(s => D.settings.sites[s]);
-  const siteMark = s => { const st = D.sites[s]; return !st ? `<span>${SITES[s]}</span>` : st.ok ? `<span class="ok">${SITES[s]} ✓</span>` : `<span class="off">${SITES[s]} ✗</span>`; };
+  const siteMark = s => { const st = D.sites[s]; return !st ? `<span>${SITES[s]}</span>` : !siteDown(st) ? `<span class="ok">${SITES[s]} ✓</span>` : `<span class="off">${SITES[s]} ✗</span>`; };
   $('#lastRun').innerHTML = (lr ? `آخر لفّة ${ago(lr.at)}` : 'أول لفّة لسه مجتش') + (lr ? on.map(s => ' · ' + siteMark(s)).join('') : '');
   renderNotices();
   const deals = D.items.filter(it => it.v !== 'ign').length;
@@ -81,7 +85,7 @@ function render() {
 
 function renderNotices() {
   const out = [];
-  for (const s of Object.keys(SITES).filter(s => D.settings.sites[s] && D.sites[s] && !D.sites[s].ok)) {
+  for (const s of Object.keys(SITES).filter(s => D.settings.sites[s] && siteDown(D.sites[s]))) {
     const st = D.sites[s];
     out.push(`<div class="notice">⚠ <b>${SITES[s]} مقفول دلوقتي</b> — ${esc((st.reason || 'الموقع منع القراية').replace(/ — بنسيبه.*$/, ''))}.
       ${st.restUntil ? `هنرجعله لوحدنا الساعة ${clock(st.restUntil)}.` : 'هنجرّب تاني اللفّة الجاية.'}${st.lastOk ? ` <span class="sub">(آخر مرة اتقرى ${ago(st.lastOk)})</span>` : ''}</div>`);
@@ -213,7 +217,7 @@ function renderSettings() {
   <main>
     ${ro ? '<div class="notice info" style="margin:0 0 14px">👀 عرض بس (مفتاح مؤقت)</div>' : ''}
     <div class="group"><h2>المواقع</h2>
-      ${Object.keys(SITES).map(s => `<div class="item"><div class="lbl">${SITES[s]}<small>${!st[s] ? 'لسه متقراش' : st[s].ok ? `✓ اتقرى ${ago(st[s].at)} — ${st[s].items} منتج` : `مقفول: ${esc(st[s].reason || '')}`}</small></div>${sw('site:' + s, S.sites[s], ro)}</div>`).join('')}
+      ${Object.keys(SITES).map(s => `<div class="item"><div class="lbl">${SITES[s]}<small>${!st[s] ? 'لسه متقراش' : st[s].ok ? `✓ اتقرى ${ago(st[s].at)} — ${st[s].items} منتج` : !siteDown(st[s]) ? `✓ اتقرى ${ago(st[s].lastOk)} — آخر لفّة رفض، هنجرّب اللفّة الجاية` : `مقفول: ${esc(st[s].reason || '')}`}</small></div>${sw('site:' + s, S.sites[s], ro)}</div>`).join('')}
     </div>
     ${alarmGroup()}
     <div class="group"><h2><span>الأقسام</span>${ro ? '' : `<span><button class="btn small ghost" id="allOn">شغّل الكل</button> <button class="btn small ghost" id="allOff">اقفل الكل</button></span>`}</h2>
