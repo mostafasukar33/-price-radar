@@ -40,6 +40,9 @@ await browser.close();
 // العروض اللي ظاهرة (الاسم كامل والسعر والسبب) علشان نراجع الحكم من السجل
 if (process.env.GITHUB_ACTIONS) {
   const A = await (await fetch(BASE + '/api/app?k=' + encodeURIComponent(KEY))).json();
+  // مين عمل آخر لفّة (github ولا home = كمبيوتر البيت) وإمتى، وحالة كل موقع
+  if (A.lastRun) console.log('LASTRUN ' + JSON.stringify({ src: A.lastRun.src, at: new Date(A.lastRun.at).toISOString(), took: A.lastRun.took }));
+  for (const [k, v] of Object.entries(A.sites || {})) console.log('SITE ' + k + ' ' + JSON.stringify({ ok: v.ok, pages: v.pages, items: v.items, missed: v.missed, fails: v.fails, reason: v.reason }));
   for (const it of (A.items || []).filter(i => i.v !== 'ign')) console.log('DEAL ' + JSON.stringify({ v: it.v, site: it.site, title: it.title, price: it.price, other: it.other, avg: it.avg, why: it.why }));
 }
 // على GitHub: الصور بتتطبع في السجل (base64) علشان تتقري بـ gh api
