@@ -244,11 +244,11 @@ await step('الإعدادات: قفل أمازون بيخفي عروضه على
   s.sites.amazon = true; s.ban = s.ban.filter(w => w !== 'ساعة'); await app('/api/settings', s);
 });
 
-await step('طلب الصفحات من السيرفر: باللفّة بس، ولأمازون مصر ونون بس', async () => {
+await step('طلب الصفحات من السيرفر: باللفّة بس، وللمواقع اللي بنقرا منها بس', async () => {
   const page = (u, a = 'Secret ' + RUN_SECRET) => fetch(BASE + '/api/run/page?u=' + encodeURIComponent(u), { headers: { Authorization: a } });
   assert.equal((await page('https://www.amazon.eg/s?k=x', 'Secret wrong')).status, 401);
   assert.equal((await page('https://www.amazon.eg/s?k=x', 'Bearer a.b.c')).status, 401);
-  for (const u of ['https://example.com/', 'https://www.jumia.com.eg/ar/catalog/?q=x', 'http://www.amazon.eg/s?k=x', 'https://amazon.eg.evil.com/', 'nonsense'])
+  for (const u of ['https://example.com/', 'https://www.souq.com/eg-ar/x', 'https://jumia.com.eg.evil.com/', 'http://www.amazon.eg/s?k=x', 'https://amazon.eg.evil.com/', 'nonsense'])
     assert.equal((await page(u)).status, 400, u);
 });
 

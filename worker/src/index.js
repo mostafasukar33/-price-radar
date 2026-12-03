@@ -26,12 +26,12 @@ const img = u => { u = String(u || ''); return /^https:\/\//.test(u) && !/placeh
 
 // ---------- طلب الصفحات من هنا ----------
 // أمازون ونون بيقفلوا على سيرفرات GitHub، بس بيفتحوا عادي من شبكة كلاود فلير. فاللفّة بتطلب الصفحة من هنا وبتقراها هي.
-// صفحات أمازون مصر ونون بس (مش بروكسي مفتوح)، ومن غير أي تخزين.
-const PAGE_HOSTS = new Set(['www.amazon.eg', 'www.noon.com']);
+// صفحات المواقع اللي بنقرا منها بس (مش بروكسي مفتوح)، ومن غير أي تخزين.
+const PAGE_HOSTS = new Set(['www.amazon.eg', 'www.noon.com', 'www.jumia.com.eg', 'btech.com', 'www.btech.com', 'www.carrefouregypt.com']);
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 async function getSitePage(target) {
   let u; try { u = new URL(target); } catch (e) { return json({ ok: false, error: 'اللينك غلط' }, 400); }
-  if (u.protocol !== 'https:' || !PAGE_HOSTS.has(u.hostname)) return json({ ok: false, error: 'أمازون مصر ونون بس' }, 400);
+  if (u.protocol !== 'https:' || !PAGE_HOSTS.has(u.hostname)) return json({ ok: false, error: 'المواقع اللي بنقرا منها بس' }, 400);
   try {
     const r = await fetch(u.href, {
       headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ar-EG,ar;q=0.9,en;q=0.8' },

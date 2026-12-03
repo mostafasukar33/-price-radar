@@ -6,6 +6,9 @@ on:
       query:
         description: 'كلمة البحث'
         default: 'سماعات سوني'
+      mode:
+        description: 'scan = أمازون ونون زي اللفّة، sites = شكل صفحات المواقع الجديدة'
+        default: 'scan'
   push:
     branches: [main]
     paths: ['scraper/lib.js', 'scraper/sites/**', '.github/workflows/probe.yml']
@@ -31,4 +34,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: scraper
       - run: node scan.js
+        if: github.event.inputs.mode != 'sites'
+        working-directory: scraper
+      - run: node probe-sites.mjs
+        if: github.event.inputs.mode == 'sites'
         working-directory: scraper
