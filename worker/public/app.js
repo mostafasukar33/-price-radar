@@ -8,6 +8,8 @@ const fmt = n => Math.round(n).toLocaleString('en-US');
 const safeUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' && HOSTS.test(x.hostname) ? x.href : '#'; } catch (e) { return '#'; } };
 const safeImg = u => { try { const x = new URL(u); return x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; } };
 let D = null, S = null, tab = 'deals', pushState = 'unknown';
+// الموقع المختار في العروض (الكل أو موقع واحد)، والأداة بتفتكره
+let siteSel = (() => { try { return localStorage.getItem('site') || 'all'; } catch (e) { return 'all'; } })();
 
 function ago(ts) {
   const m = Math.max(0, Math.round((Date.now() - ts) / 60000));
@@ -130,13 +132,22 @@ function card(it) {
 
 function renderDeals() {
   const rank = (a, b) => (b.real ?? b.shown ?? 0) - (a.real ?? a.shown ?? 0);
-  const hot = D.items.filter(it => it.v === 'hot').sort(rank), good = D.items.filter(it => it.v === 'good').sort(rank);
-  const ignAll = D.items.filter(it => it.v === 'ign').sort((a, b) => b.at - a.at), ign = ignAll.slice(0, 60);
+  // صف المواقع: الكل + كل موقع شغال وجنبه عدد عروضه. الموقع المختار بيعرض عروضه هو بس
+  const on = Object.keys(SITES).filter(s => D.settings.sites[s]);
+  if (siteSel !== 'all' && !on.includes(siteSel)) siteSel = 'all';
+  const deals = s => D.items.filter(it => it.v !== 'ign' && (s === 'all' || it.site === s)).length;
+  const chip = (s, label) => `<button class="${siteSel === s ? 'on' : ''}${s !== 'all' && !deals(s) ? ' zero' : ''}" data-site="${s}">${label}<span class="n">${deals(s)}</span></button>`;
+  const bar = on.length > 1 ? `<div class="sites" role="tablist">${chip('all', 'الكل')}${on.map(s => chip(s, SITES[s])).join('')}</div>` : '';
+  const items = D.items.filter(it => siteSel === 'all' || it.site === siteSel);
+  const hot = items.filter(it => it.v === 'hot').sort(rank), good = items.filter(it => it.v === 'good').sort(rank);
+  const ignAll = items.filter(it => it.v === 'ign').sort((a, b) => b.at - a.at), ign = ignAll.slice(0, 60);
   let h = '';
   if (hot.length) h += `<h2 class="sec">🔥 لقطات — تستاهل</h2>` + hot.map(card).join('');
   if (good.length) h += `<h2 class="sec">✅ عروض كويسة</h2>` + good.map(card).join('');
   if (!hot.length && !good.length) {
-    h = `<div class="empty"><div class="big">🔍</div><p><b>مفيش عروض تستاهل دلوقتي</b></p>
+    h = siteSel !== 'all' ? `<div class="empty"><div class="big">🔍</div><p><b>مفيش عروض من ${SITES[siteSel]} دلوقتي</b></p>
+      <p>${D.sites[siteSel]?.lastOk ? `آخر مرة اتقرى ${ago(D.sites[siteSel].lastOk)}. أول ما حاجة فيه تنزل بجد هتظهر هنا.` : 'لسه بنجمع أسعاره. العروض بتبدأ تظهر بعد كام يوم من أول قراية.'}</p></div>`
+      : `<div class="empty"><div class="big">🔍</div><p><b>مفيش عروض تستاهل دلوقتي</b></p>
       <p>${D.tracked ? `بنراقب أسعار <b>${fmt(D.tracked)}</b> منتج. أول ما حاجة تنزل بجد هتظهر هنا.` : 'أول ما اللفّة تجيب أسعار هتظهر هنا.'}</p></div>`;
   }
   if (ign.length) {
@@ -147,7 +158,11 @@ function renderDeals() {
         <div class="m">${fmt(it.price)} ج${it.was ? ` <s>${fmt(it.was)}</s>` : ''} · ${SITES[it.site]}</div>
         <div class="r">${esc(it.reason)}</div></div></a>`).join('')}${n > ign.length ? `<div class="ign more">ودول آخر ${ign.length} بس</div>` : ''}</details>`;
   }
-  $('#view').innerHTML = h;
+  $('#view').innerHTML = bar + h;
+  document.querySelectorAll('.sites [data-site]').forEach(b => b.onclick = () => {
+    siteSel = b.dataset.site; try { localStorage.setItem('site', siteSel); } catch (e) {}
+    renderDeals(); window.scrollTo({ top: 0 });
+  });
 }
 
 // ---------- بتابعها ----------

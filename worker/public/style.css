@@ -53,6 +53,13 @@ main { max-width: 640px; margin: 0 auto; padding: 14px 16px 40px; }
 .tabs button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .tabs .n { display: inline-block; min-width: 20px; padding: 0 6px; margin-inline-start: 2px; border-radius: 999px; background: var(--surface2); font-size: 12px; font-weight: 700; line-height: 20px; font-variant-numeric: tabular-nums; }
 .tabs button.on .n { background: var(--accent); color: var(--accent-ink); }
+/* صف المواقع جوه العروض */
+.sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; margin: 0 0 12px; }
+.sites button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 6px 12px; border-radius: 999px; font: inherit; font-weight: 700; font-size: 13.5px; cursor: pointer; }
+.sites button .n { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--surface2); color: var(--muted); font-size: 11.5px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.sites button.zero { color: var(--muted); }
+.sites button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.sites button.on .n { background: rgba(255,255,255,.25); color: inherit; }
 
 /* العروض */
 .sec { font-size: 14px; font-weight: 800; margin: 16px 2px 8px; color: var(--muted); }
