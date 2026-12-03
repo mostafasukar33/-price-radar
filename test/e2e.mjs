@@ -225,6 +225,15 @@ await step('صفحة اترفضت من كذا صفحة: الموقع شغال م
   assert.deepEqual(it.other, { s: 'noon', p: 14500 });
 });
 
+await step('لابتوبين مختلفين مكتوب فيهم نفس دقة الشاشة (1920X1080) مش نفس الموديل: مفيش لقطة غلط', async () => {
+  const r = await report(at(6, 15), [
+    O('noon:NDELL1', 'noon', 'ديل لابتوب فوسترو 3530 بشاشة 15.6 بوصة بدقة Full HD (1920X1080)، 512 جيجا SSD', 30000, { cat: 'laptops', trusted: true }),
+    O('amazon:BDELL2', 'amazon', 'Dell Latitude 3450 Laptop 14 inch FHD 1920x1080 Core Ultra 5 512GB SSD Win11', 80000, { cat: 'laptops' }),
+  ]);
+  assert.deepEqual({ hot: r.hot, good: r.good }, { hot: 0, good: 0 });
+  assert.equal((await app('/api/app')).items.find(i => i.pid === 'noon:NDELL1'), undefined);
+});
+
 await step('الإعدادات: قفل أمازون بيخفي عروضه على طول، والكلمات بتتحفظ', async () => {
   const s = (await app('/api/app')).settings;
   s.sites.amazon = false; s.ban.push('ساعة');

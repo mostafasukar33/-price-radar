@@ -130,6 +130,12 @@ test('كود الموديل والمساحة: مطابقة دقيقة بس', () 
   assert.equal(sameModel(s256, extractModel('Galaxy SM-A556E 256GB Awesome Navy')), true);
   assert.equal(sameModel(s256, extractModel('Galaxy SM-A556E')), false);                 // واحد كاتب المساحة والتاني لأ
   assert.deepEqual(extractModel('Lenovo IdeaPad Slim 3 15IRH8 i5-13420H 16GB 512GB SSD RTX4050'), { codes: ['15IRH8'], storage: 512 });
+  // دقة الشاشة وويندوز والمعالج مش موديل: لابتوبين مختلفين مكتوب فيهم 1920X1080 مش نفس الموديل
+  assert.deepEqual(extractModel('ديل لابتوب فوسترو 3530 بشاشة 15.6 بوصة بدقة Full HD (1920X1080)، معالج انتل كور i7-1355U').codes, []);
+  assert.deepEqual(extractModel('Dell Latitude 3450 Laptop 14 inch FHD 1920x1080 Intel Core Ultra 5 125U 16GB 512GB SSD Win11').codes, []);
+  assert.deepEqual(extractModel('Smart TV 55 inch 4K UHD 3840x2160 HDR10 Android').codes, []);
+  assert.deepEqual(extractModel('Lenovo V15 G4 Celeron N4500 Core5-120U Helio-G99 Wifi Router AX3000 PD20W').codes, []);
+  assert.deepEqual(extractModel('HP Victus 15-fa1093dx RTX4050 1920x1080 Win 11').codes, ['15-FA1093DX']);
   assert.deepEqual(extractModel('Apple iPhone 15 Pro Max 256GB'), { codes: [], storage: 256 });
   assert.ok(sameModel(extractModel('قلاية هوائية فيليبس HD9252 سعة 4.1 لتر، 1400 وات'), extractModel('Philips Essential Airfryer HD9252/90, 4.1L, 1400W')));   // مفيش كود → مفيش مقارنة
 });

@@ -22,6 +22,8 @@ const NOT_MODEL = [
   /^(RTX|GTX|RX|MX|GT)-?\d{3,4}/, /^I[3579]-?\d{3,5}[A-Z]{0,2}$/, /^\d{4,5}[A-Z]{1,2}$/, /^(R|RYZEN)[3579]-?\d*/,
   /^(LP)?DDR\d/, /^GEN\d/, /^PCIE/, /^NVME/, /^WI-?FI/, /^BT\d/, /^USB/, /^HDMI/, /^IP[X\d]\d$/, /^QI\d?$/, /^TYPE-?C/, /^MAGSAFE/,
   /^ANC\d*/, /^FHD/, /^UHD/, /^QLED/, /^OLED/, /^A\d{2}$/, /^M\d$/, /^S\d{2}$/, /^20\d{2}[A-Z]?$/,
+  // حاجات مكتوبة في أسامي منتجات كتير مختلفة (مش موديل): دقة الشاشة 1920X1080، ويندوز WIN11، HDR10، معالجات (N5100، CORE5، ULTRA7، HELIO-G99)، سرعة راوتر AX3000، شحن PD20W
+  /^\d{3,4}X\d{3,4}$/, /^WIN(DOWS)?-?\d+/, /^HDR\d+/, /^N\d{3,4}$/, /^J\d{4}$/, /^CORE-?\d/, /^ULTRA-?\d/, /^HELIO/, /^DIMENSITY/, /^SNAPDRAGON/, /^A[CX]\d{3,5}$/, /^PD\d+W?$/,
 ];
 function isModelCode(tok) {
   if (tok.length < 5) return false;

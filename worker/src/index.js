@@ -11,6 +11,7 @@ const KEEP_ITEM_MS = 12 * 3600e3;    // العرض بيفضل ظاهر 12 ساع
 const PEER_MS = 36 * 3600e3;         // سعر الموقع التاني بيتحسب لو شفناه في آخر 36 ساعة
 const MAX_PRODUCTS_PER_CAT = 1500;
 const MAX_WATCH = 20;
+const MODEL_V = 2;                   // لما قواعد كود الموديل تتغير (shared/judge.js) الرقم ده بيزيد، وكل منتج بيتحسب كوده من جديد أول ما يتشاف
 // لو موقع منع لفّتين ورا بعض بنسيبه يرتاح (منطلبش منه حاجة خالص): ساعة، وبعدين ساعتين، وبعدين 4 ساعات بالكتير. أول ما يتقرى تاني العدّاد بيتصفّر
 const restMs = fails => fails >= 2 ? Math.min(3600e3 * 2 ** (fails - 2), 4 * 3600e3) : 0;
 const restUntil = s => s && !s.ok && s.fails >= 2 ? s.at + restMs(s.fails) : 0;
@@ -149,7 +150,7 @@ export class Radar extends DurableObject {
       for (const o of L) {
         const p = b.p[o.pid] || (b.p[o.pid] = { h: [], S: null });
         Object.assign(p, { t: o.title, u: o.url, i: o.image, s: o.site, lp: o.price, la: now, ls: today });
-        if (!p.m || p.mt !== o.title) { const m = extractModel(o.title); p.m = { c: m.codes, g: m.storage }; p.mt = o.title; }
+        if (!p.m || p.mt !== o.title || p.mv !== MODEL_V) { const m = extractModel(o.title); p.m = { c: m.codes, g: m.storage }; p.mt = o.title; p.mv = MODEL_V; }
         if (o.trusted === true || o.trusted === false) { p.tr = o.trusted; p.trd = today; }
         else if (p.tr != null && today - (p.trd || 0) <= 7) o.trusted = p.tr;
         const last = p.h[p.h.length - 1];
@@ -178,9 +179,11 @@ export class Radar extends DurableObject {
       this.putHist(cat, b);
       state.tracked = state.tracked || {}; state.tracked[cat] = Object.keys(b.p).length;
     }
-    // العروض القديمة واللي بقت برّه الإعدادات بتختفي
+    // العروض القديمة واللي بقت برّه الإعدادات بتختفي، وكمان العرض اللي كان معتمد على مقارنة بموقع تاني والمنتج طلع ملوش كود موديل (مقارنة غلط زي لابتوبين فيهم 1920X1080)
+    const half = (settings.minDisc || 15) / 200;
     for (const [pid, it] of Object.entries(snap)) {
-      if (it.at < now - KEEP_ITEM_MS || !settings.sites[it.site] || (it.cat !== 'want' && !settings.cats[it.cat]?.on)) delete snap[pid];
+      const wrongPeer = it.v !== 'ign' && (it.why || []).some(w => /^✔ أرخص من (أمازون|نون)/.test(w)) && !(it.real >= half) && !extractModel(it.title).codes.length;
+      if (wrongPeer || it.at < now - KEEP_ITEM_MS || !settings.sites[it.site] || (it.cat !== 'want' && !settings.cats[it.cat]?.on)) delete snap[pid];
     }
 
     // ---------- المنتجات اللي بتتابعها ----------

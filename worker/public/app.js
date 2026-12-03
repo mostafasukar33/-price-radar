@@ -124,7 +124,7 @@ function card(it) {
 function renderDeals() {
   const rank = (a, b) => (b.real ?? b.shown ?? 0) - (a.real ?? a.shown ?? 0);
   const hot = D.items.filter(it => it.v === 'hot').sort(rank), good = D.items.filter(it => it.v === 'good').sort(rank);
-  const ign = D.items.filter(it => it.v === 'ign').sort((a, b) => b.at - a.at);
+  const ignAll = D.items.filter(it => it.v === 'ign').sort((a, b) => b.at - a.at), ign = ignAll.slice(0, 60);
   let h = '';
   if (hot.length) h += `<h2 class="sec">🔥 لقطات — تستاهل</h2>` + hot.map(card).join('');
   if (good.length) h += `<h2 class="sec">✅ عروض كويسة</h2>` + good.map(card).join('');
@@ -133,11 +133,12 @@ function renderDeals() {
       <p>${D.tracked ? `بنراقب أسعار <b>${fmt(D.tracked)}</b> منتج. أول ما حاجة تنزل بجد هتظهر هنا.` : 'أول ما اللفّة تجيب أسعار هتظهر هنا.'}</p></div>`;
   }
   if (ign.length) {
-    h += `<details class="ignored"><summary>🚫 ${ign.length} ${ign.length === 1 ? 'عرض اتطنّش' : ign.length <= 10 ? 'عروض اتطنّشت' : 'عرض اتطنّشوا'} — شوف ليه</summary>${ign.map(it => `
+    const n = ignAll.length;
+    h += `<details class="ignored"><summary>🚫 ${n} ${n === 1 ? 'عرض اتطنّش' : n <= 10 ? 'عروض اتطنّشت' : 'عرض اتطنّشوا'} — شوف ليه</summary>${ign.map(it => `
       <a class="ign" href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer">${thumb(it.image, it.cat)}
         <div class="info"><div class="t">${esc(it.title)}</div>
         <div class="m">${fmt(it.price)} ج${it.was ? ` <s>${fmt(it.was)}</s>` : ''} · ${SITES[it.site]}</div>
-        <div class="r">${esc(it.reason)}</div></div></a>`).join('')}</details>`;
+        <div class="r">${esc(it.reason)}</div></div></a>`).join('')}${n > ign.length ? `<div class="ign more">ودول آخر ${ign.length} بس</div>` : ''}</details>`;
   }
   $('#view').innerHTML = h;
 }

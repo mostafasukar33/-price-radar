@@ -1,6 +1,6 @@
 // Service Worker: الإشعارات + تشغيل الأداة بسرعة (الصفحة من النت الأول، ولو مفيش نت من النسخة المحفوظة)
-const CACHE = 'radar-v5';
-const SHELL = ['/', '/style.css?v=5', '/app.js?v=5', '/icon-192.png'];
+const CACHE = 'radar-v6';
+const SHELL = ['/', '/style.css?v=6', '/app.js?v=6', '/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(L => Promise.all(L.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
