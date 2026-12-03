@@ -64,7 +64,8 @@ export async function fetchHtml(url) {
   }
   if (r.status === 200 && !looksReal(r)) {
     const title = pageTitle(r.html), robot = /validateCaptcha|captcha|robot|continue shopping|automated access/i.test(r.html);
-    console.log(`  (صفحة صغيرة ${r.html.length} حرف من ${new URL(url).hostname}: «${title}» — ${pageText(r.html).slice(0, 120)})`);
+    const text = pageText(r.html).replace(/&nbsp;/g, ' ').trim();
+    console.log(`  (صفحة صغيرة ${r.html.length} حرف من ${new URL(url).hostname}: «${title}» — ${text.length > 20 ? text.slice(0, 120) : 'مفيهاش كلام، أولها: ' + r.html.replace(/\s+/g, ' ').slice(0, 300)})`);
     Object.assign(r, { status: 0, html: '', error: robot ? 'الموقع طلب يتأكد إننا مش روبوت (مبنحاولش نعدّيها)' : 'الموقع رجّع صفحة فاضية من غير منتجات' });
   }
   return r;
