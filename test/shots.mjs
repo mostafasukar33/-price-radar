@@ -37,6 +37,11 @@ for (const theme of ['light', 'dark']) {
   await ctx.close();
 }
 await browser.close();
+// العروض اللي ظاهرة (الاسم كامل والسعر والسبب) علشان نراجع الحكم من السجل
+if (process.env.GITHUB_ACTIONS) {
+  const A = await (await fetch(BASE + '/api/app?k=' + encodeURIComponent(KEY))).json();
+  for (const it of (A.items || []).filter(i => i.v !== 'ign')) console.log('DEAL ' + JSON.stringify({ v: it.v, site: it.site, title: it.title, price: it.price, other: it.other, avg: it.avg, why: it.why }));
+}
 // على GitHub: الصور بتتطبع في السجل (base64) علشان تتقري بـ gh api
 if (process.env.GITHUB_ACTIONS) for (const f of files) {
   const b = readFileSync(f).toString('base64');
