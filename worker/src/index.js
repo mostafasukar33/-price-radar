@@ -204,7 +204,7 @@ export class Radar extends DurableObject {
     }
 
     // ---------- الإشعارات ----------
-    const appUrl = origin + '/?k=' + encodeURIComponent(this.env.APP_KEY || '');
+    // لينك الأداة (app): pushSend بيحط فيه مفتاح كل موبايل (صاحب الأداة بمفتاحه، والضيف بلينك الضيف)
     const msgs = [];
     const toSend = fresh.filter(it => { const n = notified[it.pid]; return !n || it.price < n[0]; });
     for (const it of toSend) notified[it.pid] = [it.price, today];
@@ -222,10 +222,10 @@ export class Radar extends DurableObject {
     else {
       if (state.queue.length) {
         const q = state.queue;
-        msgs.push({ title: `☀️ صباح الخير — اتجمعلك ${q.length} ${q.length === 1 ? 'عرض' : 'عروض'} بالليل`, body: q.slice(0, 4).map(x => '• ' + short(x.b, 60)).join('\n'), url: appUrl, tag: 'morning' });
+        msgs.push({ title: `☀️ صباح الخير — اتجمعلك ${q.length} ${q.length === 1 ? 'عرض' : 'عروض'} بالليل`, body: q.slice(0, 4).map(x => '• ' + short(x.b, 60)).join('\n'), app: origin, tag: 'morning' });
         state.queue = [];
       }
-      if (items.length > 3) msgs.push({ title: `🔥 ${items.length} عروض جديدة`, body: items.slice(0, 4).map(m => '• ' + short(m.body.split('\n')[0], 60)).join('\n'), url: appUrl, tag: 'many' });
+      if (items.length > 3) msgs.push({ title: `🔥 ${items.length} عروض جديدة`, body: items.slice(0, 4).map(m => '• ' + short(m.body.split('\n')[0], 60)).join('\n'), app: origin, tag: 'many' });
       else msgs.push(...items);
     }
     state.queue = state.queue.slice(-50);
@@ -303,11 +303,13 @@ export class Radar extends DurableObject {
     this.put('watch', watch);
     return { ok: true, watch };
   }
-  async subscribe(sub, origin) {
+  // guest: موبايل حد صاحب الأداة بعتله لينك الضيف (بيوصله نفس الإشعارات، ولينك الأداة فيه مفتاح الضيف بس)
+  async subscribe(sub, origin, guest = false) {
     if (!sub || !pushOk(sub.endpoint, this.env) || !sub.keys?.p256dh || !sub.keys?.auth) return { ok: false, error: 'الاشتراك مش مظبوط' };
     let subs = (this.getMany(['subs']).subs || []).filter(x => x.endpoint !== sub.endpoint);
-    subs.push({ endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 60) } });
-    subs = subs.slice(-10);
+    subs.push({ endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 60) }, ...(guest ? { g: 1 } : {}) });
+    // آخر 10 موبايلات لصاحب الأداة وآخر 20 للضيوف (الضيوف ميزقّوش موبايله برّه)
+    subs = [...subs.filter(x => !x.g).slice(-10), ...subs.filter(x => x.g).slice(-20)];
     this.put('subs', subs);
     return this.testPush(origin, sub.endpoint);
   }
@@ -319,7 +321,7 @@ export class Radar extends DurableObject {
   async testPush(origin, only) {
     let subs = this.getMany(['subs']).subs || [];
     const target = only ? subs.filter(s => s.endpoint === only) : subs;
-    const r = await pushSend(this.env, target, { title: '📡 رادار العروض شغال', body: 'ده إشعار تجربة. أول ما يظهر عرض يستاهل هيوصلك هنا.', url: origin + '/?k=' + encodeURIComponent(this.env.APP_KEY || ''), tag: 'test' });
+    const r = await pushSend(this.env, target, { title: '📡 رادار العروض شغال', body: 'ده إشعار تجربة. أول ما يظهر عرض يستاهل هيوصلك هنا.', app: origin, tag: 'test' });
     if (r.subs.length !== target.length) { const dead = new Set(target.filter(s => !r.subs.includes(s)).map(s => s.endpoint)); subs = subs.filter(s => !dead.has(s.endpoint)); this.put('subs', subs); }
     return { ok: true, sent: r.sent };
   }
@@ -380,6 +382,7 @@ export class Radar extends DurableObject {
 const MANIFEST = key => ({
   name: 'رادار العروض', short_name: 'رادار العروض', lang: 'ar', dir: 'rtl',
   start_url: key ? '/?k=' + encodeURIComponent(key) : '/', scope: '/', display: 'standalone',
+  description: 'بيلف على المواقع ويطلّعلك العروض الحقيقية بس',
   background_color: '#0f1115', theme_color: '#0f1115',
   icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }, { src: '/icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }],
 });
@@ -390,8 +393,10 @@ export default {
     const db = env.DB.get(env.DB.idFromName('main'));
     const key = url.searchParams.get('k') || req.headers.get('x-key') || '';
     const full = !!env.APP_KEY && same(key, env.APP_KEY);
+    // لينك الضيف (GUEST_KEY): يشوف العروض ويفعّل الإشعارات على موبايله بس، ومبيغيّرش أي حاجة
+    const guest = !full && !!env.GUEST_KEY && same(key, env.GUEST_KEY);
 
-    if (path === '/manifest.webmanifest') return new Response(JSON.stringify(MANIFEST(full ? key : '')), { headers: { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'no-store' } });
+    if (path === '/manifest.webmanifest') return new Response(JSON.stringify(MANIFEST(full || guest ? key : '')), { headers: { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'no-store' } });
 
     // اللفّة (GitHub Actions)
     if (path.startsWith('/api/run/')) {
@@ -412,9 +417,16 @@ export default {
     if (path === '/api/tick') { const r = await db.tick(url.searchParams.get('t')); return json(r, r.ok ? 200 : 401); }
 
     if (path.startsWith('/api/')) {
-      const view = !full && key && await db.checkView(key);
-      if (!full && !view) return json({ ok: false, error: 'المفتاح غلط' }, 401);
-      if (path === '/api/app' && req.method === 'GET') return json({ ok: true, vapid: env.VAPID_PUB || null, readOnly: !full, ...(await db.app((env.PUSH_TEST && +url.searchParams.get('now')) || Date.now(), full, url.origin)) });   // now للاختبار بس
+      const view = !full && !guest && key && await db.checkView(key);
+      if (!full && !guest && !view) return json({ ok: false, error: 'المفتاح غلط' }, 401);
+      if (path === '/api/app' && req.method === 'GET') return json({ ok: true, vapid: env.VAPID_PUB || null, readOnly: !full, guest, share: full && env.GUEST_KEY ? url.origin + '/?k=' + encodeURIComponent(env.GUEST_KEY) : null, ...(await db.app((env.PUSH_TEST && +url.searchParams.get('now')) || Date.now(), full, url.origin)) });   // now للاختبار بس
+      if (guest && req.method === 'POST') {
+        // الضيف: الإشعارات على موبايله هو بس
+        const b = await req.json().catch(() => ({}));
+        if (path === '/api/subscribe') return json(await db.subscribe(b.sub, url.origin, true));
+        if (path === '/api/unsubscribe') return json(await db.unsubscribe(String(b.endpoint || '')));
+        if (path === '/api/test-push' && b.endpoint) return json(await db.testPush(url.origin, String(b.endpoint)));
+      }
       if (!full || req.method !== 'POST') return json({ ok: false, error: 'مش مسموح' }, 403);
       const b = await req.json().catch(() => ({}));
       if (path === '/api/settings') return json(await db.saveSettings(b));

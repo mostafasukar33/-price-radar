@@ -30,7 +30,9 @@ export async function pushSend(env, subs, msg) {
   if (!subs.length || !env.VAPID_JWK) return { sent: 0, subs };
   const te = new TextEncoder(), jwk = JSON.parse(env.VAPID_JWK);
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
-  const text = JSON.stringify({ title: clip(msg.title, 90), body: clip(msg.body, 300), url: clip(msg.url, 600), tag: clip(msg.tag, 60), image: clip(msg.image, 600) });
+  // msg.app = لينك الأداة نفسها: كل موبايل بياخده بمفتاحه (صاحب الأداة APP_KEY، والضيف GUEST_KEY) علشان مفتاح صاحب الأداة ميوصلش لحد
+  const payload = g => JSON.stringify({ title: clip(msg.title, 90), body: clip(msg.body, 300), url: clip(msg.app ? msg.app + '/?k=' + encodeURIComponent((g ? env.GUEST_KEY : env.APP_KEY) || '') : msg.url, 600), tag: clip(msg.tag, 60), image: clip(msg.image, 600) });
+  const texts = [payload(false), payload(true)];
   let sent = 0;
   const alive = [];
   await Promise.all(subs.map(async sub => {
@@ -38,7 +40,7 @@ export async function pushSend(env, subs, msg) {
       const aud = new URL(sub.endpoint).origin;
       const h = b64u(te.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' }))), cl = b64u(te.encode(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: env.VAPID_SUB || 'https://price-radar.workers.dev' })));
       const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, te.encode(h + '.' + cl));
-      const r = await fetch(sub.endpoint, { method: 'POST', body: await wpEncrypt(sub.keys, text), headers: { TTL: '86400', Urgency: 'high', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', Authorization: `vapid t=${h}.${cl}.${b64u(sig)}, k=${env.VAPID_PUB}` } });
+      const r = await fetch(sub.endpoint, { method: 'POST', body: await wpEncrypt(sub.keys, texts[sub.g ? 1 : 0]), headers: { TTL: '86400', Urgency: 'high', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', Authorization: `vapid t=${h}.${cl}.${b64u(sig)}, k=${env.VAPID_PUB}` } });
       if (r.status === 404 || r.status === 410) return;
       alive.push(sub);
       if (r.ok) sent++;

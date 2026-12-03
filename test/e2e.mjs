@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8799, PUSH_PORT = 8798, GH_PORT = 8796, BASE = `http://127.0.0.1:${PORT}`;
-const APP_KEY = 'test-app-key-123', RUN_SECRET = 'test-run-secret';
+const APP_KEY = 'test-app-key-123', RUN_SECRET = 'test-run-secret', GUEST_KEY = 'test-guest-key-456';
 const subtle = crypto.subtle;
 const b64u = a => Buffer.from(a).toString('base64url');
 
@@ -20,7 +20,7 @@ const VAPID_PUB = b64u(await subtle.exportKey('raw', vapid.publicKey));
 const ua = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
 const uaPub = new Uint8Array(await subtle.exportKey('raw', ua.publicKey));
 const auth = crypto.getRandomValues(new Uint8Array(16));
-writeFileSync(join(ROOT, 'worker/.dev.vars'), `APP_KEY=${APP_KEY}\nRUN_SECRET=${RUN_SECRET}\nPUSH_TEST=1\nGH_API=http://127.0.0.1:${GH_PORT}\nVAPID_JWK=${JSON.stringify(await subtle.exportKey('jwk', vapid.privateKey))}\n`);
+writeFileSync(join(ROOT, 'worker/.dev.vars'), `APP_KEY=${APP_KEY}\nGUEST_KEY=${GUEST_KEY}\nRUN_SECRET=${RUN_SECRET}\nPUSH_TEST=1\nGH_API=http://127.0.0.1:${GH_PORT}\nVAPID_JWK=${JSON.stringify(await subtle.exportKey('jwk', vapid.privateKey))}\n`);
 
 // سيرفر الإشعارات الوهمي: بيفك التشفير (RFC 8291) ويتأكد من توقيع VAPID
 const got = [];
@@ -117,6 +117,28 @@ await step('الاشتراك في الإشعارات بيبعت إشعار تج�
   assert.equal(r.sent, 1);
   assert.equal(got.at(-1).title, '📡 رادار العروض شغال');
   assert.ok(got.at(-1).url.endsWith('/?k=' + APP_KEY));
+});
+
+await step('لينك الضيف: بيشوف العروض ويفعّل الإشعارات على موبايله بس، ومفتاح صاحب الأداة ميوصلوش', async () => {
+  const A = await app('/api/app'), G = await app('/api/app', null, GUEST_KEY);
+  assert.equal(A.share, BASE + '/?k=' + GUEST_KEY);
+  assert.equal(G.ok, true); assert.equal(G.guest, true); assert.equal(G.readOnly, true); assert.equal(G.share, null);
+  assert.equal(JSON.stringify(G).includes(APP_KEY), false);
+  assert.equal((await fetch(BASE + '/manifest.webmanifest?k=' + GUEST_KEY).then(r => r.json())).start_url, '/?k=' + GUEST_KEY);
+  for (const p of ['/api/settings', '/api/watch', '/api/alarm', '/api/watch/delete']) assert.equal((await app(p, {}, GUEST_KEY)).status, 403);
+  const ep = `http://127.0.0.1:${PUSH_PORT}/push/guest`, n = got.length;
+  const r = await app('/api/subscribe', { sub: { endpoint: ep, keys: { p256dh: b64u(uaPub), auth: b64u(auth) } } }, GUEST_KEY);
+  assert.equal(r.sent, 1); assert.equal(got.length, n + 1);
+  assert.ok(got.at(-1).url.endsWith('/?k=' + GUEST_KEY));
+  // تجربة الضيف بتروح لموبايله هو بس، ومن غير endpoint مرفوضة
+  assert.equal((await app('/api/test-push', { endpoint: ep }, GUEST_KEY)).sent, 1);
+  assert.equal((await app('/api/test-push', {}, GUEST_KEY)).status, 403);
+  assert.equal(got.length, n + 2);
+  // تجربة صاحب الأداة بتروح للاتنين، كل واحد بمفتاحه
+  assert.equal((await app('/api/test-push', {})).sent, 2);
+  assert.deepEqual(got.slice(-2).map(m => m.url.split('?k=')[1]).sort(), [GUEST_KEY, APP_KEY].sort());
+  assert.equal((await app('/api/unsubscribe', { endpoint: ep }, GUEST_KEY)).ok, true);
+  assert.equal((await app('/api/test-push', {})).sent, 1);
 });
 
 // لفّات على أيام (الساعة 12 الضهر بتوقيت القاهرة = 10 UTC)

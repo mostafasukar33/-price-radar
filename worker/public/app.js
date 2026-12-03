@@ -89,17 +89,59 @@ function render() {
 }
 
 function renderNotices() {
-  const out = [];
+  const out = [], inst = installCard();
+  if (inst) out.push(inst);
   for (const s of Object.keys(SITES).filter(s => D.settings.sites[s] && siteDown(D.sites[s]))) {
     const st = D.sites[s];
     out.push(`<div class="notice">⚠ <b>${SITES[s]} مقفول دلوقتي</b> — ${esc((st.reason || 'الموقع منع القراية').replace(/ — بنسيبه.*$/, ''))}.
       ${st.restUntil ? `هنرجعله لوحدنا الساعة ${clock(st.restUntil)}.` : 'هنجرّب تاني اللفّة الجاية.'}${st.lastOk ? ` <span class="sub">(آخر مرة اتقرى ${ago(st.lastOk)})</span>` : ''}</div>`);
   }
-  if (!D.readOnly && pushState === 'off') out.push(`<div class="notice info"><span>🔔 فعّل الإشعارات علشان العرض يوصلك أول ما يظهر</span><button class="btn small" id="pushBtn">فعّل</button></div>`);
-  if (!D.readOnly && pushState === 'denied') out.push(`<div class="notice info">🔕 الإشعارات مقفولة من الموبايل: الإعدادات ← الإشعارات ← رادار العروض.</div>`);
-  if (pushState === 'unsupported-ios-browser') out.push(`<div class="notice info">📲 علشان الإشعارات: زرار المشاركة <b>⎋</b> ← <b>إضافة للشاشة الرئيسية</b>، وافتح من الأيقونة.</div>`);
+  const mine = !D.readOnly || D.guest;   // الضيف كمان بيفعّل الإشعارات على موبايله
+  if (mine && pushState === 'off') out.push(`<div class="notice info"><span>🔔 فعّل الإشعارات علشان العرض يوصلك أول ما يظهر</span><button class="btn small" id="pushBtn">فعّل</button></div>`);
+  if (mine && pushState === 'denied') out.push(`<div class="notice info">🔕 الإشعارات مقفولة من الموبايل: الإعدادات ← الإشعارات ← رادار العروض.</div>`);
+  if (pushState === 'unsupported-ios-browser' && !inst) out.push(`<div class="notice info">📲 علشان الإشعارات: زرار المشاركة <b>⎋</b> ← <b>إضافة للشاشة الرئيسية</b>، وافتح من الأيقونة.</div>`);
   $('#notices').innerHTML = out.join('');
   const pb = $('#pushBtn'); if (pb) pb.onclick = enablePush;
+  bindInstall();
+}
+
+// ---------- التثبيت على الموبايل ----------
+// أندرويد (كروم/سامسونج): زرار «ثبّت» بيطلّع رسالة التثبيت بتاعة الموبايل على طول، والأيقونة بتفتح الأداة بالمفتاح من غير لينكات.
+// برامج زي فيسبوك وإنستجرام بتفتح اللينك جوّاها (مبتعرفش تثبّت) ← زرار «افتح في كروم». الآيفون مفيهوش زرار: بنقوله يعمل إيه
+const isAndroid = /Android/i.test(navigator.userAgent);
+const inApp = /FBAN|FBAV|FB_IAB|Instagram|Line\/|; wv\)|Snapchat|musical_ly|TikTok/i.test(navigator.userAgent);
+let installed = false, bipWait = true;
+setTimeout(() => { bipWait = false; if (D) renderNotices(); }, 2500);   // نستنى كروم شوية قبل ما نقول «من القايمة»
+window.__onBip = () => { if (D) renderNotices(); };
+window.addEventListener('appinstalled', () => { installed = true; window.__bip = null; if (D) renderNotices(); });
+const noInstall = () => { try { return localStorage.getItem('noInstall') === '1'; } catch (e) { return false; } };
+function installCard() {
+  if (standalone || noInstall()) return '';
+  const box = (title, hint, btn) => `<div class="install"><img src="/icon-192.png" alt=""><div class="tx"><b>${title}</b><small>${hint}</small></div>${btn}<button class="x" id="instNo" aria-label="اقفل">×</button></div>`;
+  if (installed) return box('اتثبتت ✓', 'هتلاقي أيقونة «رادار العروض» على الشاشة الرئيسية، افتحها من هناك على طول', '');
+  const hint = 'أيقونة على الشاشة الرئيسية، تفتح العروض على طول';
+  if (window.__bip) return box('نزّل الأداة على موبايلك', hint, '<button class="btn" id="instBtn">📲 ثبّت</button>');
+  if (isAndroid && inApp) return box('نزّل الأداة على موبايلك', 'افتحها في كروم الأول، وهتلاقي زرار «ثبّت»', `<a class="btn" href="intent://${location.host}/?k=${encodeURIComponent(K)}#Intent;scheme=https;package=com.android.chrome;end">افتح في كروم</a>`);
+  if (isAndroid && !bipWait) return box('نزّل الأداة على موبايلك', 'من النقط التلاتة <b>⋮</b> اللي فوق اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»', '');
+  if (isIOS) return box('نزّل الأداة على موبايلك', 'دوس على زرار المشاركة <b>⎋</b> اللي تحت، وبعدين «إضافة إلى الشاشة الرئيسية»', '');
+  return '';
+}
+function bindInstall() {
+  const b = $('#instBtn'), x = $('#instNo');
+  if (x) x.onclick = () => {
+    const was = installed; installed = false;
+    try { localStorage.setItem('noInstall', '1'); } catch (e) {}
+    renderNotices();
+    if (!was) toast('ماشي، لو عاوزها بعدين: من قايمة المتصفح ← «إضافة إلى الشاشة الرئيسية»', 4000);
+  };
+  if (b) b.onclick = async () => {
+    const e = window.__bip; if (!e) return;
+    e.prompt();
+    const r = await e.userChoice.catch(() => null);
+    window.__bip = null;
+    if (r && r.outcome === 'accepted') installed = true;
+    renderNotices();
+  };
 }
 
 // السبب بكلام قصير يتقري في سطر واحد
@@ -185,6 +227,7 @@ function renderWatch() {
     <label class="field"><span>السعر اللي عاوزه (جنيه)</span><input type="number" id="wtarget" inputmode="numeric" min="1" placeholder="مثلاً 12000" required></label>
     <button class="btn">تابع وابعتلي إشعار أول ما يوصله</button>
     <div class="err" id="werr"></div></form>`;
+  if (D.guest) { $('#view').innerHTML = h || `<div class="empty slim"><div class="big">👁</div><p>مفيش منتجات بنتابعها دلوقتي.</p></div>`; return; }
   if (!D.watch.length) h = `<div class="empty slim"><div class="big">👁</div><p>ألزق لينك أي منتج وحط السعر اللي عاوزه، وأول ما يوصله هيجيلك إشعار.</p></div>` + form;
   else h += `<details class="addw"><summary>➕ تابع منتج جديد</summary>${form}</details>`;
   $('#view').innerHTML = h;
@@ -224,7 +267,41 @@ function alarmGroup() {
   </div>`;
 }
 
+// لينك لحد تاني: بيشوف العروض وبيوصله الإشعارات، ومبيغيّرش حاجة
+function shareGroup() {
+  if (!D.share) return '';
+  return `<div class="group" id="share"><h2>📤 ابعت الأداة لحد</h2>
+    <div class="item" style="display:block"><div class="lbl">لينك ليه هو<small>بيشوف العروض وبيوصله الإشعارات، ومبيقدرش يغيّر أي حاجة عندك. أول ما يفتحه على أندرويد هيلاقي زرار «📲 ثبّت»</small></div>
+      <div class="codebox" id="shareBox" dir="ltr">${esc(D.share)}</div>
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn small" id="shareSend">📤 ابعته</button><button class="btn small ghost" id="shareCopy">انسخ</button></div></div>
+  </div>`;
+}
+const SHARE_TEXT = 'رادار العروض 📡 بيلف على أمازون ونون وجوميا وبي تك وكارفور ويطلّعلك العروض الحقيقية بس. افتح اللينك ودوس «ثبّت»:';
+async function copyText(t, box) {
+  try { await navigator.clipboard.writeText(t); toast('اتنسخ ✓'); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents(box); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('علّم على اللينك وانسخه'); }
+}
+
+// الضيف: الإشعارات والشكل بس
+function renderGuestSettings() {
+  const theme = (() => { try { return localStorage.getItem('theme') || 'auto'; } catch (e) { return 'auto'; } })();
+  $('#settings').innerHTML = `
+  <header class="top"><div class="brand"><button class="iconbtn" id="closeSettings" aria-label="رجوع">→</button><div><h1>⚙️ الإعدادات</h1></div></div></header>
+  <main>
+    <div class="group"><h2>الإشعارات</h2>
+      <div class="item"><div class="lbl">الإشعارات على الموبايل ده<small>${pushState === 'on' ? '✓ شغالة، أول ما يظهر عرض يستاهل هيوصلك' : pushState === 'denied' ? 'مقفولة من إعدادات الموبايل' : pushState === 'unsupported-ios-browser' ? 'ضيف الأداة للشاشة الرئيسية الأول' : pushState === 'unsupported' ? 'المتصفح ده مبيدعمش الإشعارات' : 'مش متفعّلة'}</small></div>
+        ${pushState === 'on' ? `<button class="btn small ghost" id="testPush">ابعت تجربة</button>` : (pushState === 'off' ? `<button class="btn small" id="pushBtn2">فعّل</button>` : '')}</div>
+    </div>
+    <div class="group"><h2>الشكل</h2>
+      <div class="item"><div class="lbl">نهاري / ليلي</div>${seg('theme', [['auto', 'تلقائي'], ['light', 'نهاري'], ['dark', 'ليلي']], theme, false)}</div>
+    </div>
+    <p class="sub" style="text-align:center">بنتابع ${fmt(D.tracked || 0)} منتج في أمازون ونون وجوميا وبي تك وكارفور${D.lastRun ? ` · آخر لفّة ${ago(D.lastRun.at)}` : ''}</p>
+  </main>`;
+  bindSettings();
+}
+
 function renderSettings() {
+  if (D.guest) return renderGuestSettings();
   const ro = false, st = D.sites;   // المفتاح المؤقت بيشوف نفس الشكل، والسيرفر هو اللي بيرفض الحفظ
   const theme = (() => { try { return localStorage.getItem('theme') || 'auto'; } catch (e) { return 'auto'; } })();
   const words = (key, title, hint) => `<div class="group"><h2>${title}</h2><div class="sub" style="padding:0 14px 6px">${hint}</div>
@@ -234,6 +311,7 @@ function renderSettings() {
   <header class="top"><div class="brand"><button class="iconbtn" id="closeSettings" aria-label="رجوع">→</button><div><h1>⚙️ الإعدادات</h1><div class="sub">أي تغيير بيتطبق من اللفّة اللي بعدها</div></div></div></header>
   <main>
     ${ro ? '<div class="notice info" style="margin:0 0 14px">👀 عرض بس (مفتاح مؤقت)</div>' : ''}
+    ${shareGroup()}
     <div class="group"><h2>المواقع</h2>
       ${Object.keys(SITES).map(s => `<div class="item"><div class="lbl">${SITES[s]}<small>${!st[s] ? 'لسه متقراش' : st[s].ok ? `✓ اتقرى ${ago(st[s].at)} — ${st[s].items} منتج` : !siteDown(st[s]) ? `✓ اتقرى ${ago(st[s].lastOk)} — آخر لفّة رفض، هنجرّب اللفّة الجاية` : `مقفول: ${esc(st[s].reason || '')}`}</small></div>${sw('site:' + s, S.sites[s], ro)}</div>`).join('')}
     </div>
@@ -308,15 +386,21 @@ function bindSettings() {
     D.alarm = r.alarm; renderSettings(); $('#alarm')?.scrollIntoView({ block: 'center' });
     toast(r.first?.dispatched ? 'اتحفظ ✓ وبدأت لفّة دلوقتي. فاضل تحط اللينك في cron-job.org' : r.first?.msg ? '⚠ اتحفظ بس: ' + r.first.msg : 'اتحفظ ✓ فاضل تحط اللينك في cron-job.org', 5000);
   };
-  if ($('#ghCopy')) $('#ghCopy').onclick = async () => {
-    try { await navigator.clipboard.writeText(D.alarm.url); toast('اتنسخ ✓'); }
-    catch (e) { const r = document.createRange(); r.selectNodeContents($('.codebox')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('علّم على اللينك وانسخه'); }
+  if ($('#ghCopy')) $('#ghCopy').onclick = () => copyText(D.alarm.url, $('#alarm .codebox'));
+  if ($('#shareCopy')) $('#shareCopy').onclick = () => copyText(D.share, $('#shareBox'));
+  if ($('#shareSend')) $('#shareSend').onclick = async () => {
+    // قايمة المشاركة بتاعة الموبايل (واتساب وغيره)، ولو مش موجودة واتساب على طول
+    if (navigator.share) { try { await navigator.share({ title: 'رادار العروض', text: SHARE_TEXT, url: D.share }); } catch (e) {} return; }
+    window.open('https://wa.me/?text=' + encodeURIComponent(SHARE_TEXT + '\n' + D.share), '_blank', 'noopener');
   };
   if ($('#ghDel')) $('#ghDel').onclick = async () => {
     if (!confirm('تشيل مفتاح GitHub؟ المنبّه هيقف واللفّة هتمشي على جدول GitHub بس')) return;
     const r = await api('/api/alarm/delete', {}); if (r.ok) { D.alarm = r.alarm; renderSettings(); toast('اتشال'); }
   };
-  if ($('#testPush')) $('#testPush').onclick = async () => { const r = await api('/api/test-push', {}); toast(r.ok && r.sent ? 'اتبعت ✓ هيوصلك حالاً' : 'موصلش، جرّب تفعّل الإشعارات تاني'); };
+  if ($('#testPush')) $('#testPush').onclick = async () => {
+    let endpoint;   // الضيف بيجرّب على موبايله هو بس
+    if (D.guest) try { endpoint = (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint; } catch (e) {}
+    const r = await api('/api/test-push', endpoint ? { endpoint } : {}); toast(r.ok && r.sent ? 'اتبعت ✓ هيوصلك حالاً' : 'موصلش، جرّب تفعّل الإشعارات تاني'); };
 }
 function openSettings() { renderSettings(); $('#settings').hidden = false; document.body.style.overflow = 'hidden'; }
 function closeSettings() { $('#settings').hidden = true; document.body.style.overflow = ''; render(); }

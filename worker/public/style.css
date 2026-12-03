@@ -171,3 +171,12 @@ input:focus { border-color: var(--accent); }
 /* لينك المنبّه */
 .codebox { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--surface2); border: 1px solid var(--border); font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; text-align: left; user-select: all; -webkit-user-select: all; }
 .ign.more { justify-content: center; color: var(--muted); }
+/* كارت «ثبّت الأداة» فوق العروض */
+.install { position: relative; display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 12px 14px; padding-left: 34px; border-radius: 16px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); box-shadow: var(--shadow); }
+.install img { width: 46px; height: 46px; border-radius: 12px; flex: none; }
+.install .tx { flex: 1; min-width: 0; }
+.install .tx b { display: block; font-size: 15px; }
+.install .tx small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.5; margin-top: 2px; }
+.install .tx small b { display: inline; font-size: inherit; color: var(--text); }
+.install .btn { width: auto; flex: none; padding: 10px 16px; font-size: 15px; white-space: nowrap; }
+.install .x { position: absolute; top: 4px; left: 6px; background: none; border: 0; color: var(--muted); font-size: 20px; line-height: 1; padding: 4px 6px; cursor: pointer; }

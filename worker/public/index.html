@@ -22,13 +22,15 @@
     // الـ manifest بيتحط بالمفتاح بس، علشان أيقونة الشاشة الرئيسية تفتح على اللينك اللي فيه المفتاح
     if (k) { var l = document.createElement('link'); l.rel = 'manifest'; l.href = '/manifest.webmanifest?k=' + encodeURIComponent(k); document.head.appendChild(l); }
     if (k && !q) history.replaceState(null, '', '/?k=' + encodeURIComponent(k) + location.hash);
+    // زرار «ثبّت» (أندرويد): كروم بيبعت الحدث ده بدري، فبنمسكه هنا قبل ما app.js يحمّل
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__bip = e; if (window.__onBip) window.__onBip(); });
     try { var t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
   })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=9">
+<link rel="stylesheet" href="/style.css?v=10">
 </head>
 <body>
 <header class="top">
@@ -53,6 +55,6 @@
 
 <section id="settings" class="sheet" hidden></section>
 <div id="toast" class="toast" hidden></div>
-<script src="/app.js?v=9"></script>
+<script src="/app.js?v=10"></script>
 </body>
 </html>
