@@ -7,6 +7,7 @@ import { pushSend, pushOk } from './push.js';
 import { verifyOidc } from './oidc.js';
 
 const CATS_PER_RUN = 2;
+const CATS_PER_RUN_HOME = 4;   // كمبيوتر البيت مبيترفضش زي السيرفرات، فبيدوّر على أقسام أكتر في كل لفّة
 const KEEP_ITEM_MS = 12 * 3600e3;    // العرض بيفضل ظاهر 12 ساعة من آخر مرة شفناه
 const PEER_MS = 36 * 3600e3;         // سعر الموقع التاني بيتحسب لو شفناه في آخر 36 ساعة
 const MAX_PRODUCTS_PER_CAT = 1500;
@@ -101,7 +102,7 @@ export class Radar extends DurableObject {
     state.rot = state.rot || 0; state.qi = state.qi || {}; state.wi = state.wi || 0;
     const on = CATEGORIES.map(c => c[0]).filter(c => settings.cats[c].on);
     const jobs = [];
-    for (let i = 0; i < Math.min(CATS_PER_RUN, on.length); i++) {
+    for (let i = 0; i < Math.min(src === 'home' ? CATS_PER_RUN_HOME : CATS_PER_RUN, on.length); i++) {
       const cat = on[(state.rot + i) % on.length], L = QUERIES[cat];
       const qi = state.qi[cat] || 0;
       jobs.push({ cat, q: L[qi % L.length] });

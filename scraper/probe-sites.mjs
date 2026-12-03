@@ -6,11 +6,13 @@ const WORKER = process.env.WORKER || 'https://price-radar.mostafasukar33.workers
 const Q = process.env.PROBE_QUERY || 'سماعات';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 const q = encodeURIComponent(Q);
-const URLS = (process.env.PROBE_URLS ? process.env.PROBE_URLS.split('\n').filter(Boolean) : [
-  `https://www.jumia.com.eg/ar/catalog/?q=${q}`,
-  `https://btech.com/ar/catalogsearch/result/?q=${q}`,
-  `https://www.carrefouregypt.com/mafegy/ar/search?keyword=${q}`,
-]);
+// لكل لينك: شكل لينك المنتج في الموقع (علشان نطبع أول كارتين بالظبط)
+const URLS = [
+  [`https://www.carrefouregypt.com/mafegy/ar/search?keyword=${q}`, '/p/'],
+  ['https://btech.com/ar', ''],
+  [`https://btech.com/ar/search?q=${q}`, ''],
+  [`https://btech.com/ar/catalogsearch/result?q=${q}`, ''],
+];
 
 let TOKEN = null;
 async function auth() {
@@ -30,13 +32,13 @@ async function get(url, via) {
 }
 
 const { browser, context } = await openBrowser();
-for (const url of URLS) for (const via of ['server', 'direct']) {
+for (const [url, linkPat] of URLS) for (const via of ['server', 'direct']) {
   const r = await get(url, via);
   const title = (r.html.match(/<title[^>]*>([^<]*)/i) || [])[1] || '';
   console.log(`\n######## ${via} ${url}\n   status=${r.status} len=${r.html.length} final=${r.fin || ''} title=«${title.trim().slice(0, 100)}» ${r.err || ''}`);
   if (r.html.length < 30000) { console.log('   أول الصفحة: ' + r.html.replace(/\s+/g, ' ').slice(0, 1500)); continue; }
   const page = await loadInto(context, r.fin || url, r.html);
-  const info = await page.evaluate(() => {
+  const info = await page.evaluate(linkPat => {
     const H = document.documentElement.outerHTML;
     const count = s => { try { return document.querySelectorAll(s).length; } catch (e) { return 'x'; } };
     const sels = ['article', 'article.prd', 'a.core', '.product-item', 'li.product-item', '.product-item-info', '[data-product-id]', '[data-sku]', '[data-testid*="product"]', '[class*="product-card"]', '[class*="ProductCard"]', 'a[href*="/p/"]', 'a[href$=".html"]', '.price', '[class*="price"]', 'img'];
@@ -51,15 +53,28 @@ for (const url of URLS) for (const via of ['server', 'direct']) {
     const priceEl = [...document.querySelectorAll('body *')].find(e => e.children.length === 0 && /(EGP|ج\.م|جنيه)/.test(e.textContent) && /[\d٠-٩]/.test(e.textContent));
     if (priceEl) { let e = priceEl; for (let i = 0; i < 8 && e.parentElement; i++) { e = e.parentElement; if (e.querySelector('img') && e.querySelector('a[href]') && e.outerHTML.length > 400) break; } card = e.outerHTML.slice(0, 5000); }
     const text = (document.body?.innerText || '').replace(/\s+/g, ' ').slice(0, 600);
-    return { counts, ld, next: next ? next.textContent.length + ' ' + next.textContent.slice(0, 2500) : null, scripts, priceCtx: m >= 0 ? H.slice(Math.max(0, m - 1500), m + 800) : null, card, text };
-  }).catch(e => ({ err: e.message }));
+    // أول كارتين: من لينك المنتج نطلع لفوق لحد عنصر فيه صورة وأرقام
+    const cards = [];
+    const seen = new Set();
+    for (const a of [...document.querySelectorAll('a[href]')].filter(a => linkPat && a.getAttribute('href').includes(linkPat))) {
+      const h = a.getAttribute('href'); if (seen.has(h)) continue; seen.add(h);
+      let e = a; for (let i = 0; i < 7 && e.parentElement; i++) { if (e.querySelector('img') && /[\d٠-٩]{2,}/.test(e.textContent) && e.textContent.length > 30) break; e = e.parentElement; }
+      cards.push(e.outerHTML.slice(0, 4500)); if (cards.length >= 2) break;
+    }
+    const forms = [...document.querySelectorAll('form')].map(f => f.outerHTML.slice(0, 600));
+    const links = [...new Set([...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href')))].slice(0, 60);
+    const searchInputs = [...document.querySelectorAll('input[type="search"], input[name*="q" i], input[placeholder]')].map(i => i.outerHTML.slice(0, 300));
+    return { cards, forms, links, searchInputs, counts, ld, next: next ? next.textContent.length + ' ' + next.textContent.slice(0, 2500) : null, scripts, priceCtx: m >= 0 ? H.slice(Math.max(0, m - 1500), m + 800) : null, card, text };
+  }, linkPat).catch(e => ({ err: e.message }));
   await page.close();
   console.log('   ' + JSON.stringify(info.counts));
   console.log('   نص الصفحة: ' + info.text);
   console.log('   scripts: ' + JSON.stringify(info.scripts));
   for (const l of info.ld || []) console.log('   LD: ' + l.replace(/\s+/g, ' ').slice(0, 1200));
   if (info.next) console.log('   NEXT: ' + info.next.replace(/\s+/g, ' '));
-  console.log('   --- كارت:\n' + (info.card || '(مفيش)'));
+  for (const c of info.cards || []) console.log('   --- كارت منتج:\n' + c);
+  if (!linkPat) { console.log('   forms: ' + JSON.stringify(info.forms)); console.log('   inputs: ' + JSON.stringify(info.searchInputs)); console.log('   links: ' + JSON.stringify(info.links)); }
+  if (!(info.cards || []).length) console.log('   --- كارت:\n' + (info.card || '(مفيش)').slice(0, 3000));
   if (!info.card && info.priceCtx) console.log('   --- حوالين أول سعر:\n' + info.priceCtx);
 }
 await browser.close();

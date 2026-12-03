@@ -7,7 +7,8 @@ const SITES = { amazon, noon };
 const WORKER = process.env.WORKER || 'https://price-radar.mostafasukar33.workers.dev';
 const DRY = process.env.DRY === '1';
 const MAX_ITEMS_PER_PAGE = 30;
-const MAX_VERIFY = 2;   // كام صفحة منتج من أمازون نتأكد فيها من البايع في اللفّة
+const HOME = !process.env.GITHUB_ACTIONS && !!process.env.RUN_SECRET;   // كمبيوتر البيت
+const MAX_VERIFY = HOME ? 5 : 2;   // كام صفحة منتج من أمازون نتأكد فيها من البايع في اللفّة (البيت مبيترفضش زي السيرفرات فبيتأكد من أكتر)
 const MAX_WATCH = 10;
 const MAX_REFUSALS = 2;   // الموقع لو رفض مرتين في نفس اللفّة بنسيبه لحد اللفّة الجاية
 
