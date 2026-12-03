@@ -1,6 +1,7 @@
 // اللفّة: بتاخد الخطة من الـ Worker، تقرا صفحات البحث والمنتجات اللي بتتابعها بهدوء، وتبعت كل النتايج في طلب واحد
 import { openBrowser, getPage, politeWait, sleep, parsePrice, parseRating, parseCount, usePageServer } from './lib.js';
 import * as amazon from './sites/amazon.js';
+import { extractModel, sameModel } from '../shared/judge.js';
 import * as noon from './sites/noon.js';
 import * as jumia from './sites/jumia.js';
 import * as btech from './sites/btech.js';
@@ -116,12 +117,17 @@ for (const st of Object.values(status)) { st.ok = st.pages > 0; if (st.ok && !st
 // أمازون: نتأكد من البايع والمخزن لأقوى عرضين بس (علشان منكترش طلبات)
 if (status.amazon?.ok && !tired('amazon')) {
   const d = (plan.minDisc || 15) / 100;
+  // المنتج اللي أرخص من نفس الموديل في موقع تاني في نفس اللفّة له الأولوية: ده عرض حقيقي بس محتاج نعرف البايع
+  const others = obs.filter(o => o.site !== 'amazon' && o.price).map(o => ({ o, m: extractModel(o.title) })).filter(x => x.m.codes.length);
   const cand = obs.filter(o => o.site === 'amazon').map(o => {
     const S = plan.summaries?.[o.pid];
     const histDrop = S && S.n >= 3 ? (S.avg - o.price) / S.avg : 0;
     const shown = o.was ? (o.was - o.price) / o.was : 0;
-    return { o, score: Math.max(histDrop, shown >= d ? shown / 2 : 0) };
-  }).filter(x => x.score >= d / 2).sort((a, b) => b.score - a.score).filter((x, i, L) => L.findIndex(y => y.o.pid === x.o.pid) === i).slice(0, MAX_VERIFY);
+    const m = extractModel(o.title);
+    const peer = m.codes.length ? others.filter(x => sameModel(m, x.m)).reduce((lo, x) => Math.min(lo, x.o.price), Infinity) : Infinity;
+    const peerDrop = peer < Infinity && o.price < peer ? (peer - o.price) / peer : 0;
+    return { o, peerDrop, score: Math.max(histDrop, shown >= d ? shown / 2 : 0, peerDrop ? d / 2 + peerDrop : 0) };
+  }).filter(x => x.score >= d / 2 || x.peerDrop > 0).sort((a, b) => b.score - a.score).filter((x, i, L) => L.findIndex(y => y.o.pid === x.o.pid) === i).slice(0, MAX_VERIFY);
   for (const { o } of cand) {
     await politeWait();
     const g = await getPage(context, o.url, amazon);
