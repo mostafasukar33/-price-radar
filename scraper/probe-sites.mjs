@@ -29,7 +29,7 @@ async function get(url, via) {
 }
 
 const { browser, context } = await openBrowser();
-for (const [url, linkPat, needle] of URLS) for (const via of ['direct', 'server']) {
+for (const [url, linkPat, needle] of URLS) for (const via of ['direct']) {
   const r = await get(url, via);
   const title = (r.html.match(/<title[^>]*>([^<]*)/i) || [])[1] || '';
   console.log(`\n######## ${via} ${url}\n   status=${r.status} len=${r.html.length} final=${r.fin || ''} title=«${title.trim().slice(0, 100)}» ${r.err || ''}`);
@@ -64,7 +64,8 @@ for (const [url, linkPat, needle] of URLS) for (const via of ['direct', 'server'
     for (const a of [...document.querySelectorAll('a[href]')].filter(a => linkPat && a.getAttribute('href').includes(linkPat))) {
       const h = a.getAttribute('href'); if (seen.has(h)) continue; seen.add(h);
       let e = a; for (let i = 0; i < 7 && e.parentElement; i++) { if (e.querySelector('img') && /[\d٠-٩]{2,}/.test(e.textContent) && e.textContent.length > 30) break; e = e.parentElement; }
-      cards.push(e.outerHTML.slice(0, 4500)); if (cards.length >= 2) break;
+      const parts = [...e.querySelectorAll('[data-testid], a[href], s, del, [class*="price" i], [class*="rating" i], [class*="discount" i], [aria-label]')].map(x => `${x.tagName.toLowerCase()}${x.getAttribute('data-testid') ? '#' + x.getAttribute('data-testid') : ''}${x.getAttribute('aria-label') ? '[' + x.getAttribute('aria-label') + ']' : ''}${x.getAttribute('href') ? ' href=' + x.getAttribute('href') : ''} class=${(x.getAttribute('class') || '').split(' ').filter(c => /price|old|strike|line-through|discount|rating|star|sold|stock|badge|seller/i.test(c)).join(',')} «${x.textContent.trim().slice(0, 80)}»`);
+      cards.push(parts.join('\n')); if (cards.length >= 3) break;
     }
     const forms = [...document.querySelectorAll('form')].map(f => f.outerHTML.slice(0, 600));
     const links = [...new Set([...document.querySelectorAll('a[href]')].map(a => a.getAttribute('href')))].slice(0, 60);
