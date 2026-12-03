@@ -8,13 +8,7 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const q = encodeURIComponent(Q);
 // لكل لينك: شكل لينك المنتج في الموقع (علشان نطبع أول كارتين بالظبط)
 const URLS = [
-  [`https://www.carrefouregypt.com/mafegy/ar/search?keyword=${q}`, '/p/', '685265'],
-  ['https://btech.com/ar', '', ''],
-  [`https://btech.com/ar/search/${q}`, '/ar/p/', ''],
-  [`https://btech.com/ar/search?query=${q}`, '/ar/p/', ''],
-  [`https://btech.com/ar/search?keyword=${q}`, '/ar/p/', ''],
-  [`https://btech.com/ar/search?term=${q}`, '/ar/p/', ''],
-  [`https://btech.com/ar/s/${q}`, '/ar/p/', ''],
+  [`https://btech.com/ar/s?q=${q}`, '/ar/p/', '/ar/p/'],
 ];
 
 let TOKEN = null;
@@ -35,7 +29,7 @@ async function get(url, via) {
 }
 
 const { browser, context } = await openBrowser();
-for (const [url, linkPat, needle] of URLS) for (const via of (url.includes('btech') ? ['direct'] : ['server'])) {
+for (const [url, linkPat, needle] of URLS) for (const via of ['direct', 'server']) {
   const r = await get(url, via);
   const title = (r.html.match(/<title[^>]*>([^<]*)/i) || [])[1] || '';
   console.log(`\n######## ${via} ${url}\n   status=${r.status} len=${r.html.length} final=${r.fin || ''} title=«${title.trim().slice(0, 100)}» ${r.err || ''}`);
@@ -46,6 +40,7 @@ for (const [url, linkPat, needle] of URLS) for (const via of (url.includes('btec
     console.log('   search: ' + JSON.stringify([...new Set(H.match(/[^"'`\s<>]{0,60}search[^"'`\s<>]{0,60}/gi) || [])].slice(0, 40)));
     console.log('   chunks: ' + JSON.stringify([...new Set(H.match(/\/_next\/static\/[^"'\s]+\.js/g) || [])].filter(x => /search|app\//i.test(x)).slice(0, 40)));
   }
+  for (const k of ['"price', 'sellingPrice', 'offering_id', 'image']) { const i = H.indexOf(k, H.indexOf('/ar/p/')); if (i > 0) console.log(`   حوالين ${k}: ` + H.slice(Math.max(0, i - 900), i + 900).replace(/\s+/g, ' ')); }
   if (needle) { let i = -1, n = 0; while (n < 4 && (i = H.indexOf(needle, i + 1)) !== -1) { console.log(`   حوالين ${needle} (${n}): ` + H.slice(Math.max(0, i - 700), i + 900).replace(/\s+/g, ' ')); n++; } }
   const page = await loadInto(context, r.fin || url, r.html);
   const info = await page.evaluate(linkPat => {
