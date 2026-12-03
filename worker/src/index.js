@@ -20,6 +20,8 @@ CAT_NAMES.want = 'كلماتك';
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 function same(a, b) { if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false; let x = 0; for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i); return x === 0; }
 const short = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+// صورة المنتج: لينك https حقيقي بس (نون ساعات بيحط صورة فاضية «placeholder» مكان الصورة لحد ما الصفحة تتحمّل)
+const img = u => { u = String(u || ''); return /^https:\/\//.test(u) && !/placeholder|\.svg(\?|$)/i.test(u) ? u.slice(0, 400) : ''; };
 
 // ---------- طلب الصفحات من هنا ----------
 // أمازون ونون بيقفلوا على سيرفرات GitHub، بس بيفتحوا عادي من شبكة كلاود فلير. فاللفّة بتطلب الصفحة من هنا وبتقراها هي.
@@ -125,6 +127,7 @@ export class Radar extends DurableObject {
     const settings = mergeSettings(K.settings), state = K.state || {}, snap = K.snap || {}, notified = K.notified || {};
     let watch = K.watch || [], subs = K.subs || [];
     const obs = (R.obs || []).filter(o => o && o.pid && o.price > 0 && SITE_NAMES[o.site] && (CAT_NAMES[o.cat]));
+    for (const o of obs) o.image = img(o.image);
     const cats = [...new Set(obs.map(o => o.cat))];
     const H = this.getHist(cats);
     const counts = { hot: 0, good: 0, ign: 0, none: 0 };
@@ -159,11 +162,13 @@ export class Radar extends DurableObject {
         const peers = me.codes.length ? prods.filter(([pid, q]) => pid !== o.pid && q.s !== o.site && SITE_NAMES[q.s] && q.la >= now - PEER_MS && q.m && sameModel(me, { codes: q.m.c, storage: q.m.g }))
           .map(([, q]) => ({ site: q.s, price: q.lp, trusted: q.tr ?? null })) : [];
         const J = judge({ ...o }, p.S, p.h, peers, settings, today, cat === 'want' ? null : settings.cats[cat]);
+        const other = peers.reduce((m, q) => !m || q.price < m.price ? q : m, null), S = p.S && p.S.n >= 3 ? p.S : null;
         const v = J.verdict === 'ignored' ? 'ign' : J.verdict;
         counts[v]++;
         if (v === 'none') { delete snap[o.pid]; continue; }
         const prev = snap[o.pid];
-        snap[o.pid] = { pid: o.pid, site: o.site, cat, title: o.title, url: o.url, image: o.image, price: o.price, was: o.was || null, rating: o.rating || null,
+        snap[o.pid] = { pid: o.pid, site: o.site, cat, title: o.title, url: o.url, image: o.image || (prev && prev.image) || '', price: o.price, was: o.was || null, rating: o.rating || null, tr: o.trusted ?? null,
+          avg: S ? S.avg : null, low: S ? S.min : null, other: other ? { s: other.site, p: other.price } : null,
           v, why: J.why, reason: J.reason || null, collecting: J.collecting, real: J.realDisc, shown: J.shownDisc, at: now, since: prev && prev.v === v ? prev.since : now };
         if (v === 'hot' || (v === 'good' && !settings.notify.hotOnly)) fresh.push(snap[o.pid]);
       }
@@ -188,7 +193,7 @@ export class Radar extends DurableObject {
       if (!w.ok) { x.err = short(w.reason, 80); continue; }
       x.err = null; x.price = w.price; x.at = now; x.inStock = w.inStock !== false;
       if (w.title) x.title = short(w.title, 200);
-      if (w.image) x.image = w.image;
+      if (img(w.image)) x.image = img(w.image);
       x.low = x.low ? Math.min(x.low, w.price) : w.price;
       if (w.price <= x.target && x.inStock && (x.notified == null || w.price < x.notified)) { x.notified = w.price; watchHits.push(x); }
     }
@@ -228,7 +233,9 @@ export class Radar extends DurableObject {
     for (const [sid, st] of Object.entries(R.status || {})) {
       if (!SITE_NAMES[sid]) continue;
       const prev = state.sites[sid] || {};
-      state.sites[sid] = { ok: !!st.ok, at: now, reason: st.reason || null, pages: st.pages || 0, items: st.items || 0, lastOk: st.ok && st.items ? now : prev.lastOk || null, fails: st.ok ? 0 : (prev.fails || 0) + 1 };
+      // «مقفول» بس لو مقريناش منه ولا صفحة. صفحة اترفضت من كذا صفحة = شغال عادي (missed بيقول كام صفحة مقريتش)
+      const ok = !!st.ok || (st.pages || 0) > 0;
+      state.sites[sid] = { ok, at: now, reason: st.reason || null, pages: st.pages || 0, items: st.items || 0, missed: st.missed || 0, lastOk: ok && st.items ? now : prev.lastOk || null, fails: ok ? 0 : (prev.fails || 0) + 1 };
     }
     if (src === 'home') state.lastHome = now;
     state.lastRun = { at: now, src, took: Math.round(((R.finishedAt || now) - (R.startedAt || now)) / 1000), jobs: (R.jobs || []).map(j => ({ cat: j.cat, q: j.q })), counts, sent };
@@ -251,7 +258,7 @@ export class Radar extends DurableObject {
       const r = restUntil(s);
       if (r <= now) return [k, s];
       const p = cairoParts(r), h = p.hour % 12 || 12;
-      return [k, { ...s, reason: `${s.reason || 'منع'} — بنسيبه يرتاح لحد الساعة ${h}:${String(p.minute).padStart(2, '0')} ${p.hour < 12 ? 'الصبح' : 'بالليل'} ونرجعله لوحدنا` }];
+      return [k, { ...s, restUntil: r, reason: `${s.reason || 'منع'} — بنسيبه يرتاح لحد الساعة ${h}:${String(p.minute).padStart(2, '0')} ${p.hour < 12 ? 'الصبح' : 'بالليل'} ونرجعله لوحدنا` }];
     }));
     return { now, settings, items, stats, lastRun: state.lastRun || null, sites, alarm: this.alarmInfo(origin, full), watch: (K.watch || []).filter(w => SITE_NAMES[w.site]), tracked, subs: (K.subs || []).length, queued: (state.queue || []).length };
   }

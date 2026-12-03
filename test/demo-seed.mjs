@@ -40,6 +40,8 @@ const final = [
   { ...lap, price: 26499, was: 32999 },
   { ...hist[4][0], price: 1200, was: 1699, inStock: false },
   P('amazon', 'B0T800AAA1', 'audio', 'ساعة ذكية T800 Ultra بشاشة 2.09 بوصة', { price: 499, was: 1200, rating: 3.6 }),
+  P('noon', 'N0WH520AA1', 'audio', 'سماعة سوني WH-CH520 لاسلكية بالبلوتوث على الأذن مع ميكروفون، بيج', { price: 1899, was: 2499, trusted: true, image: 'https://f.nooncdn.com/s/app/com/noon/images/media-placeholder.svg' }),
+  P('amazon', 'B0WH520AA1', 'audio', 'Sony WH-CH520 Wireless Headphones Bluetooth On-Ear, Beige', { price: 2150 }),
 ];
 const r = await post('/api/run/report', { now, startedAt: now - 95e3, finishedAt: now, jobs: [{ cat: 'audio', q: 'سماعات سوني' }, { cat: 'kitchen', q: 'قلاية هوائية' }], status: { amazon: { ok: true, pages: 2, items: 58 }, noon: { ok: true, pages: 2, items: 41 } }, obs: final,
   watch: [{ id: ids[0], ok: true, price: 40999, title: 'ابل ايفون 15 (128 جيجا) - أسود', image: 'https://img.example/phones.png' }, { id: ids[1], ok: true, price: 23899, title: 'سوني بلايستيشن 5 سليم - نسخة الديسك', image: 'https://img.example/gaming.png' }] });

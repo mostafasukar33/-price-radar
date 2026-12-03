@@ -213,6 +213,18 @@ await step('حالة المواقع وآخر لفّة بتظهر في الأدا
   assert.ok(A.tracked >= 7);
 });
 
+await step('صفحة اترفضت من كذا صفحة: الموقع شغال مش مقفول، والصورة الفاضية بتتشال، والعرض فيه المتوسط وسعر الموقع التاني', async () => {
+  const PH = 'https://f.nooncdn.com/s/app/com/noon/images/media-placeholder.svg';
+  await report(at(6, 14), [O('amazon:B0XM5', 'amazon', 'Sony WH-1000XM5 Wireless Noise Cancelling Headphones, Black', 11500, { was: 18000, image: PH })],
+    { status: { amazon: { ok: false, pages: 2, items: 60, missed: 1, reason: 'الموقع طلب يتأكد إننا مش روبوت (مبنحاولش نعدّيها)' }, noon: { ok: true, pages: 3, items: 90 } } });
+  const A = await app('/api/app');
+  assert.equal(A.sites.amazon.ok, true); assert.equal(A.sites.amazon.fails, 0); assert.equal(A.sites.amazon.missed, 1);
+  const it = A.items.find(i => i.pid === 'amazon:B0XM5');
+  assert.equal(it.image, 'https://m.media-amazon.com/images/I/61+btxzpfDL._AC_SL1500_.jpg');   // الصورة الفاضية متخدتش، وفضلت الصورة اللي قبلها
+  assert.equal(it.avg, 14500); assert.equal(it.low, 12000);
+  assert.deepEqual(it.other, { s: 'noon', p: 14500 });
+});
+
 await step('الإعدادات: قفل أمازون بيخفي عروضه على طول، والكلمات بتتحفظ', async () => {
   const s = (await app('/api/app')).settings;
   s.sites.amazon = false; s.ban.push('ساعة');

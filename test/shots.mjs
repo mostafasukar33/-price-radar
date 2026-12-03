@@ -24,9 +24,9 @@ for (const theme of ['light', 'dark']) {
   const page = await ctx.newPage();
   const shot = async name => { const f = `${OUT}/${theme}-${name}.png`; await page.waitForTimeout(700); await page.screenshot({ path: f }); files.push(f); };
   await page.goto(BASE + '/?k=' + encodeURIComponent(KEY), { waitUntil: 'networkidle' });
-  await page.waitForSelector('.stat'); await page.waitForTimeout(1500);
+  await page.waitForSelector('#view > *'); await page.waitForTimeout(1500);
   await shot('1-deals');
-  await page.click('[data-tab="good"]'); await shot('2-good');
+  await page.evaluate(() => window.scrollBy(0, 700)); await shot('2-deals-more');
   const det = await page.$('details.ignored');
   if (det) { await det.evaluate(d => { d.open = true; d.scrollIntoView({ block: 'start' }); window.scrollBy(0, -120); }); await shot('3-ignored'); }
   await page.evaluate(() => window.scrollTo(0, 0));

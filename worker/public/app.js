@@ -7,7 +7,7 @@ const HOSTS = /^(www\.)?(amazon\.eg|noon\.com)$/;
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const safeUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' && HOSTS.test(x.hostname) ? x.href : '#'; } catch (e) { return '#'; } };
 const safeImg = u => { try { const x = new URL(u); return x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; } };
-let D = null, S = null, tab = 'hot', pushState = 'unknown';
+let D = null, S = null, tab = 'deals', pushState = 'unknown';
 
 function ago(ts) {
   const m = Math.max(0, Math.round((Date.now() - ts) / 60000));
@@ -57,104 +57,113 @@ async function load() {
 }
 
 // ---------- الشاشة الرئيسية ----------
+const CAT_ICON = { phones: '📱', laptops: '💻', audio: '🎧', kitchen: '🍳', grocery: '🛒', appliances: '🧺', tv: '📺', beauty: '💄', fashion: '👕', gaming: '🎮', home: '🛋️', kids: '🧸', sports: '⚽', want: '🔎' };
+// صورة المنتج، ولو مفيش صورة (أو الصورة مفتحتش) أيقونة القسم
+const realImg = u => /placeholder|\.svg(\?|$)/i.test(u || '') ? '' : safeImg(u);
+const thumb = (u, cat) => { const i = realImg(u), ph = `<span class="ph">${CAT_ICON[cat] || '📦'}</span>`; return `<div class="thumb">${i ? `<img src="${esc(i)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph',textContent:'${CAT_ICON[cat] || '📦'}'}))">` : ph}</div>`; };
+// الوقت بالساعة (للراحة)
+const clock = ts => { const d = new Date(ts), h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'الصبح' : 'بالليل'}`; };
+
 function render() {
   const lr = D.lastRun;
-  $('#lastRun').textContent = lr ? `آخر لفّة ${ago(lr.at)}${lr.src === 'home' ? ' · من كمبيوتر البيت 🏠' : ''}` : 'أول لفّة لسه مجتش';
-  $('#stats').innerHTML = `
-    <div class="stat hot"><b>${D.stats.hot}</b><span>🔥 لقطات</span></div>
-    <div class="stat good"><b>${D.stats.good}</b><span>✅ عروض كويسة</span></div>
-    <div class="stat skip"><b>${D.stats.ign}</b><span>🚫 اتطنّش</span></div>`;
+  const on = Object.keys(SITES).filter(s => D.settings.sites[s]);
+  const siteMark = s => { const st = D.sites[s]; return !st ? `<span>${SITES[s]}</span>` : st.ok ? `<span class="ok">${SITES[s]} ✓</span>` : `<span class="off">${SITES[s]} ✗</span>`; };
+  $('#lastRun').innerHTML = (lr ? `آخر لفّة ${ago(lr.at)}` : 'أول لفّة لسه مجتش') + (lr ? on.map(s => ' · ' + siteMark(s)).join('') : '');
   renderNotices();
+  const deals = D.items.filter(it => it.v !== 'ign').length;
   document.querySelectorAll('.tabs button').forEach(b => {
     b.classList.toggle('on', b.dataset.tab === tab);
-    const n = b.dataset.tab === 'watch' ? D.watch.length : D.stats[b.dataset.tab];
-    b.innerHTML = { hot: '🔥 لقطات', good: '✅ كويسة', watch: '👁 بتابعها' }[b.dataset.tab] + (n ? ` <span class="n">${n}</span>` : '');
+    const n = b.dataset.tab === 'watch' ? D.watch.length : deals;
+    b.innerHTML = (b.dataset.tab === 'watch' ? '👁 بتابعها' : '🏷️ العروض') + (n ? ` <span class="n">${n}</span>` : '');
   });
-  if (tab === 'watch') renderWatch(); else renderDeals(tab);
-}
-
-function siteChips() {
-  return Object.keys(SITES).map(s => {
-    const st = D.sites[s];
-    if (!D.settings.sites[s]) return `<span class="chip dis">${SITES[s]}</span>`;
-    if (!st) return `<span class="chip">${SITES[s]}: لسه</span>`;
-    return st.ok ? `<span class="chip ok">${SITES[s]} ✓ ${st.items} منتج</span>` : `<span class="chip off">${SITES[s]}: مقفول</span>`;
-  }).join('');
+  if (tab === 'watch') renderWatch(); else renderDeals();
 }
 
 function renderNotices() {
   const out = [];
-  const blocked = Object.keys(SITES).filter(s => D.settings.sites[s] && D.sites[s] && !D.sites[s].ok);
-  if (blocked.length) {
-    out.push(`<div class="notice"><b>⚠ ${blocked.map(s => SITES[s]).join(' و')} ${blocked.length > 1 ? 'مقفولين' : 'مقفول'} في آخر لفّة</b> — الموقع منع القراية، فبنكمّل بالباقي ونجرّب تاني اللفّة الجاية.
-      ${blocked.map(s => `<div class="sub">${SITES[s]}: ${esc(D.sites[s].reason || '')}${D.sites[s].lastOk ? ` (آخر مرة اتقرى ${ago(D.sites[s].lastOk)})` : ''}</div>`).join('')}
-      <div class="sites">${siteChips()}</div></div>`);
-  } else if (D.lastRun) {
-    out.push(`<div class="sites" style="margin-top:10px">${siteChips()}</div>`);
+  for (const s of Object.keys(SITES).filter(s => D.settings.sites[s] && D.sites[s] && !D.sites[s].ok)) {
+    const st = D.sites[s];
+    out.push(`<div class="notice">⚠ <b>${SITES[s]} مقفول دلوقتي</b> — ${esc((st.reason || 'الموقع منع القراية').replace(/ — بنسيبه.*$/, ''))}.
+      ${st.restUntil ? `هنرجعله لوحدنا الساعة ${clock(st.restUntil)}.` : 'هنجرّب تاني اللفّة الجاية.'}${st.lastOk ? ` <span class="sub">(آخر مرة اتقرى ${ago(st.lastOk)})</span>` : ''}</div>`);
   }
-  if (!D.readOnly && pushState !== 'on' && pushState !== 'unsupported-ios-browser' && pushState !== 'unknown') {
-    if (pushState === 'denied') out.push(`<div class="notice info">🔕 الإشعارات مقفولة من الموبايل. افتحها من إعدادات الموبايل ← الإشعارات ← رادار العروض.</div>`);
-    else out.push(`<div class="notice info">🔔 فعّل الإشعارات علشان يوصلك العرض أول ما يظهر.<button class="btn" id="pushBtn">فعّل الإشعارات</button></div>`);
-  }
-  if (pushState === 'unsupported-ios-browser') out.push(`<div class="notice info">📲 علشان الإشعارات على الآيفون: اضغط زرار المشاركة <b>⎋</b> ← <b>إضافة للشاشة الرئيسية</b>، وبعدين افتح رادار العروض من الأيقونة.</div>`);
+  if (!D.readOnly && pushState === 'off') out.push(`<div class="notice info"><span>🔔 فعّل الإشعارات علشان العرض يوصلك أول ما يظهر</span><button class="btn small" id="pushBtn">فعّل</button></div>`);
+  if (!D.readOnly && pushState === 'denied') out.push(`<div class="notice info">🔕 الإشعارات مقفولة من الموبايل: الإعدادات ← الإشعارات ← رادار العروض.</div>`);
+  if (pushState === 'unsupported-ios-browser') out.push(`<div class="notice info">📲 علشان الإشعارات: زرار المشاركة <b>⎋</b> ← <b>إضافة للشاشة الرئيسية</b>، وافتح من الأيقونة.</div>`);
   $('#notices').innerHTML = out.join('');
   const pb = $('#pushBtn'); if (pb) pb.onclick = enablePush;
 }
 
+// السبب بكلام قصير يتقري في سطر واحد
+const shortWhy = w => w.replace(/^[✔⚠]\s*/, '')
+  .replace(/^أقل من متوسط الشهر \([\d,]+ ج\) بـ (\d+)%$/, 'أقل من متوسط سعره في الشهر بـ $1%')
+  .replace(/^أقل من السعر اللي كان قبل ما يعلى \([\d,]+ ج\) بـ (\d+)%$/, 'أقل من سعره العادي بـ $1%')
+  .replace(/^الخصم اللي الموقع كاتبه \((\d+)%\) مبالغ فيه.*$/, 'الموقع كاتب خصم $1% وده مبالغ فيه');
+
+// كارت العرض: الصورة، الاسم، السعر، أهم سببين، وتحت الموقع والتقييم. الكارت كله بيفتح المنتج
 function card(it) {
-  const img = safeImg(it.image), off = it.was ? Math.round((it.was - it.price) / it.was * 100) : 0;
-  const why = (it.why || []).map(w => `<li class="${w.startsWith('⚠') ? 'w' : w.startsWith('📊') ? 'c' : ''}">${esc(w)}</li>`).join('');
-  return `<article class="card">
-    <div class="media">${img ? `<img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
-      <span class="badge-site">${SITES[it.site]}</span>
-      <span class="verdict ${it.v}">${it.v === 'hot' ? '🔥 لقطة — تستاهل' : '✅ عرض كويس'}</span></div>
-    <div class="body">
-      <h3 class="title">${esc(it.title)}</h3>
-      <div class="price"><b>${fmt(it.price)} ج</b>${it.was ? `<s>${fmt(it.was)} ج</s><span class="off" dir="ltr">-${off}%</span>` : ''}</div>
-      ${why ? `<ul class="why">${why}</ul>` : ''}
-      <a class="btn" href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer">افتح في ${SITES[it.site]} ←</a>
-    </div></article>`;
+  const why = it.why || [];
+  const warn = why.find(w => w.startsWith('⚠'));
+  const trusted = it.tr === true || why.some(w => w.includes('بايع موثوق'));
+  const reasons = why.filter(w => w.startsWith('✔') && !w.includes('بايع موثوق')).map(shortWhy).slice(0, 2);
+  // السعر المشطوب بيظهر بس لو خصم الموقع حقيقي. لو مبالغ فيه بنشيله ونكتب الخصم الحقيقي (مقارنة بمتوسط سعره)
+  const real = it.real != null && !it.collecting ? Math.round(it.real * 100) : 0;
+  const shown = it.was && !warn ? Math.round((it.was - it.price) / it.was * 100) : 0;
+  const off = shown || real;
+  const meta = [SITES[it.site], it.rating ? `⭐ ${it.rating}` : '', trusted ? '✓ بايع موثوق' : '', it.collecting ? 'جديد علينا' : ''].filter(Boolean).join(' · ');
+  return `<a class="deal ${it.v}" href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer">
+    ${thumb(it.image, it.cat)}
+    <div class="info">
+      <div class="t">${esc(it.title)}</div>
+      <div class="pr"><b>${fmt(it.price)} ج</b>${shown ? `<s>${fmt(it.was)}</s>` : ''}${off >= 1 ? `<span class="off">-${off}%</span>` : ''}</div>
+      ${reasons.map(r => `<div class="why">${esc(r)}</div>`).join('')}
+      ${warn ? `<div class="why w">${esc(shortWhy(warn))}</div>` : ''}
+      <div class="meta">${esc(meta)}</div>
+    </div></a>`;
 }
 
-function renderDeals(v) {
-  const L = D.items.filter(it => it.v === v).sort((a, b) => (b.real ?? b.shown ?? 0) - (a.real ?? a.shown ?? 0));
+function renderDeals() {
+  const rank = (a, b) => (b.real ?? b.shown ?? 0) - (a.real ?? a.shown ?? 0);
+  const hot = D.items.filter(it => it.v === 'hot').sort(rank), good = D.items.filter(it => it.v === 'good').sort(rank);
   const ign = D.items.filter(it => it.v === 'ign').sort((a, b) => b.at - a.at);
   let h = '';
-  if (L.length) h = L.map(card).join('');
-  else {
-    const collecting = D.tracked ? `<p>بنجمع أسعار <b>${fmt(D.tracked)}</b> منتج دلوقتي. اللقطة لازم يبقى ليها تاريخ أسعار (3 أيام على الأقل) أو نفس الموديل أرخص في موقع تاني، فالعروض بتبدأ تظهر بعد كام يوم.</p>` : '<p>أول ما اللفّة تجيب أسعار هتظهر هنا.</p>';
-    h = `<div class="empty"><div class="big">${v === 'hot' ? '🔥' : '✅'}</div><p><b>${v === 'hot' ? 'مفيش لقطات دلوقتي' : 'مفيش عروض كويسة دلوقتي'}</b></p>${collecting}</div>`;
+  if (hot.length) h += `<h2 class="sec">🔥 لقطات — تستاهل</h2>` + hot.map(card).join('');
+  if (good.length) h += `<h2 class="sec">✅ عروض كويسة</h2>` + good.map(card).join('');
+  if (!hot.length && !good.length) {
+    h = `<div class="empty"><div class="big">🔍</div><p><b>مفيش عروض تستاهل دلوقتي</b></p>
+      <p>${D.tracked ? `بنراقب أسعار <b>${fmt(D.tracked)}</b> منتج. أول ما حاجة تنزل بجد هتظهر هنا.` : 'أول ما اللفّة تجيب أسعار هتظهر هنا.'}</p></div>`;
   }
   if (ign.length) {
-    h += `<details class="ignored"><summary>🚫 ${ign.length} عرض اتطنّش — شوف ليه</summary>${ign.map(it => `
-      <div class="ign">${safeImg(it.image) ? `<img src="${esc(safeImg(it.image))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
-        <div style="min-width:0"><div class="t">${esc(it.title)}</div>
-        <div class="m">${SITES[it.site]} · ${fmt(it.price)} ج${it.was ? ` (مكتوب بدل ${fmt(it.was)})` : ''}</div>
-        <div class="r">${esc(it.reason)}</div></div></div>`).join('')}</details>`;
+    h += `<details class="ignored"><summary>🚫 ${ign.length} ${ign.length === 1 ? 'عرض اتطنّش' : ign.length <= 10 ? 'عروض اتطنّشت' : 'عرض اتطنّشوا'} — شوف ليه</summary>${ign.map(it => `
+      <a class="ign" href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer">${thumb(it.image, it.cat)}
+        <div class="info"><div class="t">${esc(it.title)}</div>
+        <div class="m">${fmt(it.price)} ج${it.was ? ` <s>${fmt(it.was)}</s>` : ''} · ${SITES[it.site]}</div>
+        <div class="r">${esc(it.reason)}</div></div></a>`).join('')}</details>`;
   }
   $('#view').innerHTML = h;
 }
 
 // ---------- بتابعها ----------
 function renderWatch() {
-  const ro = '';
-  let h = `<form class="form" id="wform">
-    <h3>👁 تابع منتج</h3>
-    <label class="field"><span>لينك المنتج (أمازون / نون)</span><input type="url" id="wurl" placeholder="ألزق اللينك هنا" required ${ro}></label>
-    <label class="field"><span>السعر اللي عاوزه (جنيه)</span><input type="number" id="wtarget" inputmode="numeric" min="1" placeholder="مثلاً 12000" required ${ro}></label>
-    <button class="btn" ${ro}>تابع وابعتلي إشعار أول ما يوصله</button>
-    <div class="err" id="werr"></div></form>`;
-  if (!D.watch.length) h += `<div class="empty"><div class="big">👁</div><p>لسه مش بتتابع حاجة. ألزق لينك أي منتج وحط السعر اللي عاوزه.</p></div>`;
+  let h = '';
   for (const w of D.watch) {
     const reached = w.price != null && w.price <= w.target;
-    const img = safeImg(w.image);
-    h += `<div class="wcard">${img ? `<img src="${esc(img)}" alt="" referrerpolicy="no-referrer">` : `<img alt="" src="/icon-192.png">`}
-      <div class="info"><div class="t">${esc(w.title || 'لسه بنقرا المنتج… (هيظهر بعد اللفّة الجاية)')}</div>
-      <div class="p">${w.price != null ? `دلوقتي <b>${fmt(w.price)} ج</b>` : 'السعر: لسه'} · عاوزه بـ <b>${fmt(w.target)} ج</b></div>
-      <div class="p ${reached ? 'reached' : 'left'}">${w.price == null ? '' : reached ? '✓ وصل للسعر اللي عاوزه' : `باقي ${fmt(w.price - w.target)} ج`}${w.low && w.price != null && w.low < w.price ? ` · أقل سعر شفناه ${fmt(w.low)} ج` : ''}</div>
-      ${w.err ? `<div class="p" style="color:var(--bad)">آخر محاولة: ${esc(w.err)}</div>` : w.checked ? `<div class="p left">اتشيّك ${ago(w.checked)}</div>` : ''}
-      <div class="row"><a class="btn small ghost" href="${esc(safeUrl(w.url))}" target="_blank" rel="noopener noreferrer">افتح في ${SITES[w.site]} ←</a>${D.readOnly ? '' : `<button class="link" data-del="${esc(w.id)}">شيل</button>`}</div></div></div>`;
+    const pct = w.price != null ? Math.max(4, Math.min(100, Math.round(w.target / w.price * 100))) : 0;
+    h += `<div class="wcard ${reached ? 'reached' : ''}">
+      <a class="top-row" href="${esc(safeUrl(w.url))}" target="_blank" rel="noopener noreferrer">${thumb(w.image, '')}
+        <div class="info"><div class="t">${esc(w.title || 'لسه بنقرا المنتج… هيظهر بعد اللفّة الجاية')}</div>
+        <div class="pr">${w.price != null ? `<b>${fmt(w.price)} ج</b>` : '<span class="sub">السعر: لسه</span>'}<span class="tgt">عاوزه بـ ${fmt(w.target)} ج</span></div></div></a>
+      ${w.price != null ? `<div class="bar"><span style="width:${pct}%"></span></div>` : ''}
+      <div class="foot"><span class="${reached ? 'good' : 'sub'}">${w.price == null ? '' : reached ? '✓ وصل للسعر اللي عاوزه' : `باقي ${fmt(w.price - w.target)} ج`}${w.low && w.price != null && w.low < w.price ? ` · أقل سعر شفناه ${fmt(w.low)} ج` : ''}</span>
+        <span class="sub">${w.err ? `<span class="bad">آخر محاولة: ${esc(w.err)}</span>` : w.checked ? `${SITES[w.site]} · اتشيّك ${ago(w.checked)}` : SITES[w.site]}</span>
+        ${D.readOnly ? '' : `<button class="link" data-del="${esc(w.id)}">شيل</button>`}</div></div>`;
   }
+  const form = `<form class="form" id="wform">
+    <label class="field"><span>لينك المنتج من أمازون أو نون</span><input type="url" id="wurl" placeholder="ألزق اللينك هنا" required></label>
+    <label class="field"><span>السعر اللي عاوزه (جنيه)</span><input type="number" id="wtarget" inputmode="numeric" min="1" placeholder="مثلاً 12000" required></label>
+    <button class="btn">تابع وابعتلي إشعار أول ما يوصله</button>
+    <div class="err" id="werr"></div></form>`;
+  if (!D.watch.length) h = `<div class="empty slim"><div class="big">👁</div><p>ألزق لينك أي منتج وحط السعر اللي عاوزه، وأول ما يوصله هيجيلك إشعار.</p></div>` + form;
+  else h += `<details class="addw"><summary>➕ تابع منتج جديد</summary>${form}</details>`;
   $('#view').innerHTML = h;
   $('#wform').onsubmit = async e => {
     e.preventDefault();
@@ -327,5 +336,5 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
   try { await Promise.race([checkPush(), new Promise(r => setTimeout(r, 3000))]); } catch (e) {}
   await load();
   if (location.hash === '#settings' && D) openSettings();
-  else if (location.hash === '#good' || location.hash === '#watch') { tab = location.hash.slice(1); render(); }
+  else if (location.hash === '#watch') { tab = 'watch'; render(); }
 })();

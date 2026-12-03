@@ -14,9 +14,11 @@ export async function detectBlock(page, status) {
   return null;
 }
 
-// نون بيحط بيانات الصفحة جوه __NEXT_DATA__، ولو ملقيناهاش بنقرا الكروت من الصفحة
+// بنقرا الكروت من الصفحة
 export async function extractSearch(page) {
   return page.evaluate(() => {
+    // صورة المنتج الحقيقية: نون بيحط صورة فاضية (media-placeholder.svg) الأول وبعدها صورة المنتج (f.nooncdn.com/p/...)، فبناخد أول صورة منتج وبحجم صغير
+    const pickImg = root => { const u = [...root.querySelectorAll('img')].map(i => i.getAttribute('src') || i.getAttribute('data-src') || '').find(x => /nooncdn\.com\/p\//.test(x) && !/placeholder|\.svg/i.test(x)) || ''; return u.replace(/([?&]width=)\d+/, (m, a) => a + '400'); };
     const out = [];
     const seen = new Set();
     const links = [...document.querySelectorAll('a[href*="/p/"]')];
@@ -31,7 +33,7 @@ export async function extractSearch(page) {
       const title = box.querySelector('[data-qa*="product-name"], [data-qa*="name"]')?.getAttribute('title') || txt('[data-qa*="product-name"]') || txt('[data-qa*="name"]') || box.querySelector('img')?.getAttribute('alt') || '';
       const priceTxt = txt('[data-qa*="price"] strong, strong[class*="amount"], [class*="sellingPrice"], [class*="amount"]');
       const wasTxt = txt('[class*="oldPrice"], [class*="OldPrice"], del, s');
-      const img = [...box.querySelectorAll('img')].map(i => i.getAttribute('src') || '').find(s => /nooncdn|noon/.test(s)) || '';
+      const img = pickImg(box);
       const rating = txt('[class*="rating"] [class*="value"], [class*="Rating"] span, [data-qa*="rating"]');
       const count = txt('[class*="count"], [class*="Count"]');
       const express = !!box.querySelector('img[alt*="express" i], img[src*="express" i], [class*="express" i]');
@@ -44,6 +46,8 @@ export async function extractSearch(page) {
 
 export async function extractProduct(page) {
   return page.evaluate(() => {
+    // صورة المنتج الحقيقية: نون بيحط صورة فاضية (media-placeholder.svg) الأول وبعدها صورة المنتج (f.nooncdn.com/p/...)، فبناخد أول صورة منتج وبحجم صغير
+    const pickImg = root => { const u = [...root.querySelectorAll('img')].map(i => i.getAttribute('src') || i.getAttribute('data-src') || '').find(x => /nooncdn\.com\/p\//.test(x) && !/placeholder|\.svg/i.test(x)) || ''; return u.replace(/([?&]width=)\d+/, (m, a) => a + '400'); };
     const q = s => document.querySelector(s);
     const txt = s => (q(s)?.textContent || '').trim();
     const body = document.body.innerText || '';
@@ -53,7 +57,7 @@ export async function extractProduct(page) {
       wasTxt: txt('[data-qa*="div-price-was"], [class*="priceWas"], [class*="PriceWas"]'),
       seller: txt('[data-qa*="seller"], [class*="sellerName"], [class*="SellerName"]'),
       express: !!q('img[alt*="express" i], img[src*="express" i]'),
-      image: [...document.querySelectorAll('img')].map(i => i.getAttribute('src') || '').find(s => /nooncdn/.test(s)) || '',
+      image: pickImg(document),
       outOfStock: /غير متوفر|نفذت الكمية|out of stock/i.test(body.slice(0, 5000)),
     };
   });
