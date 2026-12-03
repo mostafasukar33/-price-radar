@@ -1,7 +1,7 @@
 // رادار العروض — الـ Worker: بيقدّم الأداة (PWA) وAPI صغيرة، وبيحكم على العروض، وبيبعت الإشعارات.
 // التخزين: Durable Object واحد بـ SQLite جواه (جدولين بس: kv و hist). مفيش cron هنا خالص: كل الشغل بيحصل لما اللفّة تبعت نتايجها.
 import { DurableObject } from 'cloudflare:workers';
-import { judge, computeSummary, cairoDay, cairoParts, extractModel, sameModel, mergeSettings, CATEGORIES, SITE_NAMES, fmt } from '../../shared/judge.js';
+import { judge, computeSummary, cairoDay, cairoParts, extractModel, sameModel, mergeSettings, CATEGORIES, SITE_NAMES, HOME_ONLY, fmt } from '../../shared/judge.js';
 import { QUERIES } from '../../shared/queries.js';
 import { pushSend, pushOk } from './push.js';
 import { verifyOidc } from './oidc.js';
@@ -89,7 +89,8 @@ export class Radar extends DurableObject {
   // src: 'home' (كمبيوتر البيت) أو 'github'. لو كمبيوتر البيت لفّ في آخر 90 دقيقة، لفّة GitHub بتقف (هي احتياطي بس لما الكمبيوتر يبقى مقفول)
   // جدول GitHub بيخبّط كل 10 دقايق (لأنه بيتأخر وساعات بيفوّت)، بس اللفّة بتحصل بس لو آخر لفّة عدّى عليها 25 دقيقة.
   // force: لفّة بإيدك (run-now أو زرار GitHub). check: سؤال بس «فيه لفّة ولا لأ؟» من غير ما الدور يتحرك
-  plan(src = 'github', { force = false, check = false, now = Date.now() } = {}) {
+  // known: المواقع اللي كود اللفّة يعرف يقراها (اللفّة القديمة مبتبعتهاش = أمازون ونون بس، علشان كمبيوتر لسه متحدّثش ميقعش)
+  plan(src = 'github', { force = false, check = false, now = Date.now(), known = null } = {}) {
     const { settings: s0, state: st0, watch: w0 } = this.getMany(['settings', 'state', 'watch']);
     const settings = mergeSettings(s0), state = st0 || {}, watch = w0 || [];
     if (src === 'github' && state.lastHome && now - state.lastHome < 90 * 60e3) return { skip: true, reason: 'كمبيوتر البيت شغال' };
@@ -118,7 +119,7 @@ export class Radar extends DurableObject {
       const S = b.sumDay === today ? p.S : computeSummary(p.h, today);
       if ((S && S.n >= 3) || p.tr != null) summaries[pid] = { n: S?.n || 0, avg: S?.avg || 0, tr: p.tr ?? null };
     }
-    const sites = Object.keys(SITE_NAMES).filter(k => settings.sites[k] && now >= restUntil((state.sites || {})[k]));
+    const sites = Object.keys(SITE_NAMES).filter(k => settings.sites[k] && now >= restUntil((state.sites || {})[k]) && (src === 'home' || !HOME_ONLY.has(k)) && (known ? known.includes(k) : ['amazon', 'noon'].includes(k)));
     return { jobs, sites, minDisc: settings.minDisc, summaries, watch: watch.filter(w => sites.includes(w.site)).map(w => ({ id: w.id, url: w.url, site: w.site })) };
   }
 
@@ -183,7 +184,7 @@ export class Radar extends DurableObject {
     // العروض القديمة واللي بقت برّه الإعدادات بتختفي، وكمان العرض اللي كان معتمد على مقارنة بموقع تاني والمنتج طلع ملوش كود موديل (مقارنة غلط زي لابتوبين فيهم 1920X1080)
     const half = (settings.minDisc || 15) / 200;
     for (const [pid, it] of Object.entries(snap)) {
-      const wrongPeer = it.v !== 'ign' && (it.why || []).some(w => /^✔ أرخص من (أمازون|نون)/.test(w)) && !(it.real >= half) && !extractModel(it.title).codes.length;
+      const wrongPeer = it.v !== 'ign' && (it.why || []).some(w => /^✔ أرخص من /.test(w)) && !(it.real >= half) && !extractModel(it.title).codes.length;
       if (wrongPeer || it.at < now - KEEP_ITEM_MS || !settings.sites[it.site] || (it.cat !== 'want' && !settings.cats[it.cat]?.on)) delete snap[pid];
     }
 
@@ -401,7 +402,7 @@ export default {
       else if (auth.startsWith('Secret ') && env.RUN_SECRET) { ok = same(auth.slice(7), env.RUN_SECRET); src = 'home'; }
       if (!ok) return json({ ok: false, error: 'unauthorized' }, 401);
       if (path === '/api/run/page') return getSitePage(url.searchParams.get('u') || '');
-      if (path === '/api/run/plan') return json(await db.plan(src, { force: url.searchParams.get('force') === '1', check: url.searchParams.get('check') === '1', now: (env.PUSH_TEST && +url.searchParams.get('now')) || Date.now() }));   // now للاختبار بس
+      if (path === '/api/run/plan') return json(await db.plan(src, { force: url.searchParams.get('force') === '1', check: url.searchParams.get('check') === '1', known: url.searchParams.get('sites') ? url.searchParams.get('sites').split(',') : null, now: (env.PUSH_TEST && +url.searchParams.get('now')) || Date.now() }));   // now للاختبار بس
       if (path === '/api/run/report' && req.method === 'POST') return json(await db.report(await req.json(), url.origin, src));
       if (path === '/api/run/viewkey' && req.method === 'POST') return json(await db.viewKey());
       return json({ ok: false }, 404);

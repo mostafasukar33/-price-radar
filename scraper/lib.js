@@ -47,10 +47,11 @@ const pageText = html => html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').re
 // مرة واحدة بس. لو الموقع رفض مبنعيدش على طول (الطلبات المتلاحقة بعد الرفض بتخلي الموقع يشك أكتر):
 // اللفّة نفسها بترجع للصفحة دي في آخرها بعد استراحة. بنعيد على طول بس لو سيرفر الأداة نفسه مردّش
 // على GitHub: سيرفر الأداة بس (الطلب المباشر من GitHub أمازون بيرفضه دايماً ونون مبيردّش عليه خالص). على كمبيوتر البيت: مباشر، ولو اترفض سيرفر الأداة
-export async function fetchHtml(url) {
+// site.directFirst: موقع بيفتح من GitHub مباشرة ومش من سيرفر الأداة (بي تك): بنطلبه مباشرة الأول حتى على GitHub
+export async function fetchHtml(url, site) {
   let r;
   if (!VIA) r = { ...(await directHtml(url)), via: 'direct' };
-  else if (VIA.first) {
+  else if (VIA.first && !site?.directFirst) {
     r = await serverHtml(url);
     if (r.serverDown) { await sleep(3000 + Math.random() * 3000); r = await serverHtml(url); }
     r.via = 'server';
@@ -83,7 +84,7 @@ export async function loadInto(context, url, html) {
 
 // الصفحة: طلب + قراية + كشف المنع
 export async function getPage(context, url, site) {
-  const r = await fetchHtml(url);
+  const r = await fetchHtml(url, site);
   if (!r.status) return { ok: false, blocked: true, reason: /^(سيرفر|الموقع)/.test(r.error) ? r.error : /timeout|abort/i.test(r.error) ? 'الموقع مردّش خالص' : 'الموقع مردّش (' + r.error + ')' };
   if (r.status === 403 || r.status === 429 || r.status === 503) {
     console.log(`  (الموقع رفض ${r.status}: «${pageTitle(r.html)}» — ${pageText(r.html).slice(0, 120)})`);

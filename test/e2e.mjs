@@ -92,14 +92,17 @@ await step('من غير مفتاح مفيش بيانات، واللفّة من �
 });
 
 await step('الخطة بتلف على الأقسام (كمبيوتر البيت 4 أقسام كل لفّة) وكلماتك', async () => {
-  const p1 = await run('/api/run/plan'), p2 = await run('/api/run/plan');
+  const p1 = await run('/api/run/plan?sites=amazon,noon,jumia,btech,carrefour'), p2 = await run('/api/run/plan');
   assert.deepEqual(p1.jobs.map(j => j.cat), ['phones', 'laptops', 'audio', 'kitchen']);
   assert.deepEqual(p2.jobs.map(j => j.cat), ['grocery', 'appliances', 'tv', 'beauty']);
-  assert.deepEqual(p1.sites, ['amazon', 'noon']);
+  assert.deepEqual(p1.sites, ['amazon', 'noon', 'jumia', 'btech', 'carrefour']);   // كمبيوتر البيت: كل المواقع (جوميا للبيت بس)
+  assert.deepEqual(p2.sites, ['amazon', 'noon']);   // لفّة بكود قديم (مبتقولش بتعرف تقرا إيه): أمازون ونون بس
   const s = (await app('/api/app')).settings;
-  assert.deepEqual(s.sites, { amazon: true, noon: true });
-  // إعدادات قديمة فيها جوميا: بتتشال ومبترجعش
-  assert.deepEqual((await app('/api/settings', { ...s, sites: { amazon: true, noon: true, jumia: true } })).settings.sites, { amazon: true, noon: true });
+  assert.deepEqual(s.sites, { amazon: true, noon: true, jumia: true, btech: true, carrefour: true });
+  // موقع قديم مش في القايمة بيتشال، والمواقع الجديدة اللي مش متخزنة بتبدأ شغالة
+  assert.deepEqual((await app('/api/settings', { ...s, sites: { amazon: true, noon: true, souq: true } })).settings.sites, { amazon: true, noon: true, jumia: true, btech: true, carrefour: true });
+  // باقي التجربة على أمازون ونون بس
+  s.sites.jumia = false; s.sites.btech = false; s.sites.carrefour = false;
   s.want = ['ps5']; s.cats.laptops.on = false; s.cats.kitchen.on = false; s.sites.noon = false;
   assert.equal((await app('/api/settings', s)).ok, true);
   const p3 = await run('/api/run/plan');
@@ -189,15 +192,15 @@ await step('ساعات الهدوء: نزل أكتر الساعة 2 بالليل
   assert.match(got.at(-1).body, /^• Sony WH-1000XM5/);
 });
 
-await step('حالة المواقع وآخر لفّة بتظهر في الأداة (وجوميا مبيظهرش خالص)', async () => {
-  await report(at(6, 10), [], { status: { amazon: { ok: true, pages: 2, items: 60 }, noon: { ok: false, pages: 0, items: 0, reason: 'الموقع مردّش خالص' }, jumia: { ok: false, reason: 'x' } } });
+await step('حالة المواقع وآخر لفّة بتظهر في الأداة (وموقع مش في القايمة مبيظهرش خالص)', async () => {
+  await report(at(6, 10), [], { status: { amazon: { ok: true, pages: 2, items: 60 }, noon: { ok: false, pages: 0, items: 0, reason: 'الموقع مردّش خالص' }, souq: { ok: false, reason: 'x' } } });
   const A = await app('/api/app');
   assert.equal(A.sites.noon.ok, false);
   assert.equal(A.sites.noon.reason, 'الموقع مردّش خالص');
   assert.ok(A.sites.noon.lastOk > 0);
   assert.equal(A.sites.amazon.ok, true);
-  assert.equal(A.sites.jumia, undefined);
-  assert.ok(A.items.every(i => i.site !== 'jumia'));
+  assert.equal(A.sites.souq, undefined);
+  assert.ok(A.items.every(i => i.site !== 'souq'));
   // منع مرتين ورا بعض → نون بيرتاح ساعة (منطلبش منه حاجة)، وبعدين بنرجعله لوحدنا
   assert.deepEqual((await run('/api/run/plan?now=' + at(6, 10, 20))).sites, ['amazon', 'noon']);
   await report(at(6, 10, 30), [], { status: { amazon: { ok: true, pages: 2, items: 60 }, noon: { ok: false, pages: 0, items: 0, reason: 'الموقع منع (HTTP 503)' } } });

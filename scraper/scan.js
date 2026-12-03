@@ -2,8 +2,11 @@
 import { openBrowser, getPage, politeWait, sleep, parsePrice, parseRating, parseCount, usePageServer } from './lib.js';
 import * as amazon from './sites/amazon.js';
 import * as noon from './sites/noon.js';
+import * as jumia from './sites/jumia.js';
+import * as btech from './sites/btech.js';
+import * as carrefour from './sites/carrefour.js';
 
-const SITES = { amazon, noon };
+const SITES = { amazon, noon, jumia, btech, carrefour };
 const WORKER = process.env.WORKER || 'https://price-radar.mostafasukar33.workers.dev';
 const DRY = process.env.DRY === '1';
 const MAX_ITEMS_PER_PAGE = 30;
@@ -51,12 +54,13 @@ function clean(site, cat, q, p) {
     trusted: null,
   };
   if (site === 'noon') o.trusted = p.express ? true : null;
+  else if (p.trusted != null) o.trusted = p.trusted;   // جوميا إكسبريس/المتجر الرسمي، وبي تك وكارفور لما البايع هو نفسه
   return o;
 }
 
 const plan = DRY
-  ? { jobs: [{ cat: 'audio', q: process.env.PROBE_QUERY || 'سماعات سوني' }], sites: ['amazon', 'noon'], watch: [], summaries: {}, minDisc: 15 }
-  : await api('/api/run/plan' + (process.env.GITHUB_EVENT_NAME && process.env.GITHUB_EVENT_NAME !== 'schedule' ? '?force=1' : ''));   // بإيدك = تلف على طول
+  ? { jobs: [{ cat: 'audio', q: process.env.PROBE_QUERY || 'سماعات سوني' }], sites: (process.env.PROBE_SITES || 'amazon,noon').split(','), watch: [], summaries: {}, minDisc: 15 }
+  : await api('/api/run/plan?sites=' + Object.keys(SITES).join(',') + (process.env.GITHUB_EVENT_NAME && process.env.GITHUB_EVENT_NAME !== 'schedule' ? '&force=1' : ''));   // بإيدك = تلف على طول
 if (plan.skip) { console.log('مفيش لفّة من هنا: ' + plan.reason); process.exit(0); }
 console.log(`الخطة: ${plan.jobs.map(j => j.cat + ' «' + j.q + '»').join('، ')} — المواقع: ${plan.sites.join('، ')} — بتابع ${plan.watch.length}`);
 
@@ -65,7 +69,7 @@ const status = {};
 const obs = [];
 const started = Date.now();
 const DEBUG = DRY ? [] : null;
-for (const sid of plan.sites) if (plan.jobs.length) status[sid] = { ok: true, pages: 0, items: 0, missed: 0, refused: 0, reason: null };
+for (const sid of plan.sites.filter(s => SITES[s])) if (plan.jobs.length) status[sid] = { ok: true, pages: 0, items: 0, missed: 0, refused: 0, reason: null };
 const tired = sid => status[sid].refused >= MAX_REFUSALS;
 
 // صفحة بحث واحدة. بترجع true لو اتقرت، false لو الموقع رفض (ونرجعلها في الآخر)، null لو مشكلة تانية (منرجعلهاش)

@@ -24,6 +24,7 @@ jobs:
       DRY: '1'
       WORKER: https://price-radar.mostafasukar33.workers.dev
       PROBE_QUERY: ${{ github.event.inputs.query || 'سماعات سوني' }}
+      PROBE_SITES: amazon,noon,btech,carrefour   # جوميا للبيت بس
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -2,8 +2,8 @@
 const K = window.__K || '';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const SITES = { amazon: 'أمازون', noon: 'نون' };
-const HOSTS = /^(www\.)?(amazon\.eg|noon\.com)$/;
+const SITES = { amazon: 'أمازون', noon: 'نون', jumia: 'جوميا', btech: 'بي تك', carrefour: 'كارفور' };
+const HOSTS = /^(www\.)?(amazon\.eg|noon\.com|jumia\.com\.eg|btech\.com|carrefouregypt\.com)$/;
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const safeUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' && HOSTS.test(x.hostname) ? x.href : '#'; } catch (e) { return '#'; } };
 const safeImg = u => { try { const x = new URL(u); return x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; } };
@@ -72,7 +72,10 @@ function render() {
   const lr = D.lastRun;
   const on = Object.keys(SITES).filter(s => D.settings.sites[s]);
   const siteMark = s => { const st = D.sites[s]; return !st ? `<span>${SITES[s]}</span>` : !siteDown(st) ? `<span class="ok">${SITES[s]} ✓</span>` : `<span class="off">${SITES[s]} ✗</span>`; };
-  $('#lastRun').innerHTML = (lr ? `آخر لفّة ${ago(lr.at)}` : 'أول لفّة لسه مجتش') + (lr ? on.map(s => ' · ' + siteMark(s)).join('') : '');
+  // لو المواقع كتير: عدد اللي شغالين ✓ واسم اللي واقع بس (علشان السطر ميطولش)
+  const down = on.filter(s => siteDown(D.sites[s])), up = on.filter(s => D.sites[s] && !siteDown(D.sites[s]));
+  const marks = on.length <= 2 ? on.map(siteMark) : [up.length ? `<span class="ok">${up.length === on.length ? 'كل المواقع' : up.length === 1 ? SITES[up[0]] : up.length + ' مواقع'} ✓</span>` : '', ...down.map(siteMark)].filter(Boolean);
+  $('#lastRun').innerHTML = (lr ? `آخر لفّة ${ago(lr.at)}` : 'أول لفّة لسه مجتش') + (lr ? marks.map(x => ' · ' + x).join('') : '');
   renderNotices();
   const deals = D.items.filter(it => it.v !== 'ign').length;
   document.querySelectorAll('.tabs button').forEach(b => {
@@ -227,7 +230,7 @@ function renderSettings() {
     <div class="group"><h2>الحكم على العرض</h2>
       <div class="item"><div class="lbl">أقل خصم حقيقي<small>مقارنة بمتوسط سعره في آخر 30 يوم</small></div>${seg('minDisc', [[10, '10%'], [15, '15%'], [20, '20%'], [30, '30%']], S.minDisc, ro)}</div>
       <div class="item"><div class="lbl">أقل تقييم</div>${seg('minRating', [[3.5, '⭐3.5'], [4, '⭐4'], [4.5, '⭐4.5']], S.minRating, ro)}</div>
-      <div class="item"><div class="lbl">بايع موثوق بس<small>أمازون نفسه، noon express</small></div>${sw('trustedOnly', S.trustedOnly, ro)}</div>
+      <div class="item"><div class="lbl">بايع موثوق بس<small>أمازون نفسه، noon express، جوميا إكسبريس، بي تك وكارفور نفسهم</small></div>${sw('trustedOnly', S.trustedOnly, ro)}</div>
     </div>
     ${words('want', '🔎 دوّرلي على', 'كل لفّة بتدوّر على كلمة منهم في أمازون ونون')}
     ${words('ban', '🚫 طنّش أي حاجة فيها', 'أي منتج اسمه فيه كلمة من دول بيتطنّش')}
