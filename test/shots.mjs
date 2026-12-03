@@ -43,6 +43,11 @@ if (process.env.GITHUB_ACTIONS) {
   // مين عمل آخر لفّة (github ولا home = كمبيوتر البيت) وإمتى، وحالة كل موقع
   if (A.lastRun) console.log('LASTRUN ' + JSON.stringify({ src: A.lastRun.src, at: new Date(A.lastRun.at).toISOString(), took: A.lastRun.took }));
   for (const [k, v] of Object.entries(A.sites || {})) console.log('SITE ' + k + ' ' + JSON.stringify({ ok: v.ok, pages: v.pages, items: v.items, missed: v.missed, fails: v.fails, reason: v.reason }));
+  // لكل موقع: كام لقطة/كويس/متطنّش، وأكتر أسباب التطنيش، وكام منهم لسه بنجمع سعره
+  const by = {};
+  for (const it of A.items || []) { const b = by[it.site] = by[it.site] || { hot: 0, good: 0, ign: 0, collecting: 0, why: {} }; b[it.v]++; if (it.collecting) b.collecting++; if (it.v === 'ign') { const r = String(it.reason || '').replace(/[\d,.]+/g, 'N'); b.why[r] = (b.why[r] || 0) + 1; } }
+  for (const [k, b] of Object.entries(by)) console.log('STATS ' + k + ' ' + JSON.stringify({ ...b, why: Object.entries(b.why).sort((x, y) => y[1] - x[1]).slice(0, 5) }));
+  console.log('TRACKED ' + JSON.stringify(A.tracked));
   for (const it of (A.items || []).filter(i => i.v !== 'ign')) console.log('DEAL ' + JSON.stringify({ v: it.v, site: it.site, title: it.title, price: it.price, other: it.other, avg: it.avg, why: it.why }));
 }
 // على GitHub: الصور بتتطبع في السجل (base64) علشان تتقري بـ gh api
