@@ -36,7 +36,7 @@ export async function extractSearch(page) {
       pid: 'amazon:' + asin, sku: asin, title, priceTxt: price, wasTxt: was,
       image: img?.getAttribute('src') || '',
       ratingTxt, countTxt: countEl?.getAttribute('aria-label') || countEl?.textContent || '',
-      prime: !!q('i.a-icon-prime, [aria-label*="Prime"]'),
+      prime: !!q('i[class*="a-icon-prime"], .s-prime, [aria-label*="Prime"], [aria-label*="برايم"], img[alt*="Prime"]'),
       sponsored, unavailable,
       url: 'https://www.amazon.eg/dp/' + asin,
     };

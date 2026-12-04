@@ -1,7 +1,7 @@
 // رادار العروض — الـ Worker: بيقدّم الأداة (PWA) وAPI صغيرة، وبيحكم على العروض، وبيبعت الإشعارات.
 // التخزين: Durable Object واحد بـ SQLite جواه (جدولين بس: kv و hist). مفيش cron هنا خالص: كل الشغل بيحصل لما اللفّة تبعت نتايجها.
 import { DurableObject } from 'cloudflare:workers';
-import { judge, computeSummary, cairoDay, cairoParts, extractModel, sameModel, mergeSettings, CATEGORIES, SITE_NAMES, HOME_ONLY, fmt, unitInfo, scoreOf, matchesQuery, isAccessory, bannedWord, UNIT_AR, normName } from '../../shared/judge.js';
+import { judge, computeSummary, cairoDay, cairoParts, extractModel, sameModel, mergeSettings, CATEGORIES, SITE_NAMES, HOME_ONLY, fmt, unitInfo, scoreOf, matchesQuery, isAccessory, accessoryLike, bannedWord, UNIT_AR, normName, priceLevel } from '../../shared/judge.js';
 import { QUERIES } from '../../shared/queries.js';
 import { pushSend, pushOk } from './push.js';
 import { verifyOidc } from './oidc.js';
@@ -12,19 +12,32 @@ const KEEP_ITEM_MS = 12 * 3600e3;    // العرض بيفضل ظاهر 12 ساع
 const PEER_MS = 36 * 3600e3;         // سعر الموقع التاني بيتحسب لو شفناه في آخر 36 ساعة
 const MAX_PRODUCTS_PER_CAT = 1500;
 const MAX_WATCH = 20;
-const MODEL_V = 4;                   // لما قواعد كود الموديل تتغير (shared/judge.js) الرقم ده بيزيد، وكل منتج بيتحسب كوده من جديد أول ما يتشاف
+const MODEL_V = 5;                   // لما قواعد كود الموديل تتغير (shared/judge.js) الرقم ده بيزيد، وكل منتج بيتحسب كوده من جديد أول ما يتشاف
 // لو موقع منع لفّتين ورا بعض بنسيبه يرتاح (منطلبش منه حاجة خالص): ساعة، وبعدين ساعتين، وبعدين 4 ساعات بالكتير. أول ما يتقرى تاني العدّاد بيتصفّر
 const restMs = fails => fails >= 2 ? Math.min(3600e3 * 2 ** (fails - 2), 4 * 3600e3) : 0;
 const restUntil = s => s && !s.ok && s.fails >= 2 ? s.at + restMs(s.fails) : 0;
 const NAME_RATIO = 1.6;              // مطابقة الموبايل بالاسم بتترفض لو سعر واحد أغلى من التاني بأكتر من 60% (غالباً موبايل تاني)
 const UNIT_CATS = new Set(['grocery', 'beauty', 'want']);   // الأقسام اللي بنحسب فيها سعر الكيلو/اللتر/الحتة
-const ANNOUNCE = 1;                  // لما يزيد: إشعار «الأداة اتحدّثت» بيوصل لكل الموبايلات مرة واحدة (أول لفّة بين 9 الصبح و11 بالليل)
+const ANNOUNCE = 2;                  // لما يزيد: إشعار «الأداة اتحدّثت» بيوصل لكل الموبايلات مرة واحدة (أول لفّة بين 9 الصبح و11 بالليل)
 const HOME_DOWN_MS = 90 * 60e3, SITE_DOWN_MS = 6 * 3600e3, STALL_MS = 150 * 60e3;
 // ذوقك: كل 3 منتجات طنّشتها من قسم في آخر 30 يوم = درجة أقل لعروض القسم ده (لحد 3)، وكل مرة فتحت منتج منه = ربع درجة زيادة (لحد درجة)
 const tasteAdj = (taste, cat) => { const c = taste?.c?.[cat]; if (!c) return 0; return Math.round(Math.max(-3, Math.min(1, Math.min(1, (c.o || []).length * 0.25) - Math.min(3, Math.floor((c.h || []).length / 3)))) * 2) / 2; };
 const clampSc = x => Math.max(1, Math.min(10, Math.round(x * 2) / 2));
 const unitPrice = (price, u) => u ? { k: u.k, up: u.k === 'pc' ? Math.round(price / u.q * 100) / 100 : Math.round(price / u.q) } : null;
 const CAT_NAMES = Object.fromEntries(CATEGORIES);
+const MAX_SEARCH = 8;                // آخر 8 حاجات دوّرت عليها
+const SEARCH_GAP_MS = 5 * 60e3;      // «دوّر دلوقتي» من GitHub: مرة كل 5 دقايق بالكتير
+const MAX_BOUGHT = 300;
+// الأقسام بالدور حسب ذوقك: القسم اللي بتفتح منه كتير بيتلف أكتر (لحد الضعف)، واللي بتطنّشه أقل (لحد الربع). نفس عدد الصفحات في كل لفّة
+const catWeight = adj => adj >= 0 ? 1 + adj : 1 / (1 - adj);
+const modelOf = m => m ? { codes: m.c || [], storage: m.g ?? null, cpu: m.u || [], k: m.k || null, r: m.r || null, a: m.a || 0 } : null;
+// نفس المنتج: بكود الموديل، أو (للموبايلات) بالاسم لو السعرين قريبين من بعض
+const samePrice = (a, b, pa, pb) => { const k = sameModel(a, b); return k === 'code' || (k === 'name' && Math.max(pa, pb) / Math.min(pa, pb) <= NAME_RATIO); };
+const boughtSum = (L, now) => {
+  const wk = L.filter(b => b.at >= now - 7 * 864e5);
+  return { total: L.reduce((t, b) => t + (b.sv || 0), 0), n: L.length, week: wk.reduce((t, b) => t + (b.sv || 0), 0), list: L.slice(0, 40) };
+};
+const isFriday = day => new Date(day * 864e5).getUTCDay() === 5;
 CAT_NAMES.want = 'كلماتك';
 
 const clockAr = ts => { const p = cairoParts(ts), h = p.hour % 12 || 12, d = cairoDay(Date.now()) - cairoDay(ts); return `${d === 1 ? 'امبارح ' : d > 1 ? `من ${d} أيام ` : ''}الساعة ${h}:${String(p.minute).padStart(2, '0')} ${p.hour < 12 ? 'الصبح' : 'بالليل'}`; };
@@ -99,9 +112,16 @@ export class Radar extends DurableObject {
   // جدول GitHub بيخبّط كل 10 دقايق (لأنه بيتأخر وساعات بيفوّت)، بس اللفّة بتحصل بس لو آخر لفّة عدّى عليها 25 دقيقة.
   // force: لفّة بإيدك (run-now أو زرار GitHub). check: سؤال بس «فيه لفّة ولا لأ؟» من غير ما الدور يتحرك
   // known: المواقع اللي كود اللفّة يعرف يقراها (اللفّة القديمة مبتبعتهاش = أمازون ونون بس، علشان كمبيوتر لسه متحدّثش ميقعش)
-  plan(src = 'github', { force = false, check = false, now = Date.now(), known = null } = {}) {
-    const { settings: s0, state: st0, watch: w0 } = this.getMany(['settings', 'state', 'watch']);
-    const settings = mergeSettings(s0), state = st0 || {}, watch = w0 || [];
+  plan(src = 'github', { force = false, check = false, now = Date.now(), known = null, search = false } = {}) {
+    const { settings: s0, state: st0, watch: w0, taste, search: sr0 } = this.getMany(['settings', 'state', 'watch', 'taste', 'search']);
+    const settings = mergeSettings(s0), state = st0 || {}, watch = w0 || [], searches = sr0 || [];
+    const siteOk = k => settings.sites[k] && now >= restUntil((state.sites || {})[k]) && (src === 'home' || !HOME_ONLY.has(k)) && (known ? known.includes(k) : ['amazon', 'noon'].includes(k));
+    // «دوّر دلوقتي»: لفّة GitHub سريعة للبحث بس (حتى لو كمبيوتر البيت شغال). البيت بيكمّل جوميا في لفّته
+    if (search) {
+      const pend = searches.filter(x => x.st === 'wait');
+      if (!pend.length) return { skip: true, reason: 'مفيش بحث مستني' };
+      return { jobs: pend.slice(0, 2).map(x => ({ cat: 'want', q: x.q, s: x.id })), sites: Object.keys(SITE_NAMES).filter(siteOk), minDisc: settings.minDisc, summaries: {}, watch: [], search: true };
+    }
     if (src === 'github' && state.lastHome && now - state.lastHome < 90 * 60e3) return { skip: true, reason: 'كمبيوتر البيت شغال' };
     if (src === 'github' && !force && state.lastRun && now - state.lastRun.at < 25 * 60e3) return { skip: true, reason: 'آخر لفّة كانت من أقل من 25 دقيقة' };
     if (check) {
@@ -109,19 +129,23 @@ export class Radar extends DurableObject {
       state.pending = now; this.put('state', state);
       return { skip: false };
     }
-    state.rot = state.rot || 0; state.qi = state.qi || {}; state.wi = state.wi || 0;
+    state.qi = state.qi || {}; state.wi = state.wi || 0; delete state.rot;
     const on = CATEGORIES.map(c => c[0]).filter(c => settings.cats[c].on);
-    const jobs = [];
-    for (let i = 0; i < Math.min(src === 'home' ? CATS_PER_RUN_HOME : CATS_PER_RUN, on.length); i++) {
-      const cat = on[(state.rot + i) % on.length], L = QUERIES[cat];
-      const qi = state.qi[cat] || 0;
+    const jobs = [], N = Math.min(src === 'home' ? CATS_PER_RUN_HOME : CATS_PER_RUN, on.length);
+    // كل قسم بياخد رصيد على قد وزنه (ذوقك)، واللي رصيده أكبر عليه الدور
+    const cred = state.cred = Object.fromEntries(on.map(c => [c, (state.cred || {})[c] || 0]));
+    const W = on.reduce((t, c) => t + catWeight(tasteAdj(taste, c)), 0);
+    for (const c of on) cred[c] = Math.min(2, cred[c] + N * catWeight(tasteAdj(taste, c)) / W);
+    for (const cat of on.map((c, i) => [c, i]).sort((a, b) => cred[b[0]] - cred[a[0]] || a[1] - b[1]).slice(0, N).map(x => x[0])) {
+      const L = QUERIES[cat], qi = state.qi[cat] || 0;
       jobs.push({ cat, q: L[qi % L.length] });
-      state.qi[cat] = qi + 1;
+      state.qi[cat] = qi + 1; cred[cat] = Math.max(-2, cred[cat] - 1);
     }
-    state.rot = on.length ? (state.rot + jobs.length) % on.length : 0;
-    // كلماتك + المنتجات اللي بتتابعها بالاسم: كلمة كل لفّة (كمبيوتر البيت كلمتين)
+    // اللي دوّرت عليه («دوّر على حاجة») الأول، وبعدين كلماتك + المنتجات اللي بتتابعها بالاسم: كلمة كل لفّة (كمبيوتر البيت كلمتين)
+    const slots = src === 'home' ? 2 : 1;
+    for (const x of searches.filter(x => x.st === 'wait' || (x.st === 'part' && src === 'home')).slice(0, slots)) jobs.push({ cat: 'want', q: x.q, s: x.id });
     const want = [...new Set([...(settings.want || []), ...watch.filter(w => w.q).map(w => w.q)].filter(Boolean))];
-    for (let i = 0; i < Math.min(src === 'home' ? 2 : 1, want.length); i++) { jobs.push({ cat: 'want', q: want[state.wi % want.length] }); state.wi++; }
+    for (let i = 0; i < Math.min(slots - jobs.filter(j => j.s).length, want.length); i++) { jobs.push({ cat: 'want', q: want[state.wi % want.length] }); state.wi++; }
     this.put('state', state);
     // ملخص صغير للّفّة علشان تختار أنهي منتجات أمازون تتأكد من بايعها
     const H = this.getHist([...new Set(jobs.map(j => j.cat))]), summaries = {}, today = cairoDay();
@@ -129,19 +153,21 @@ export class Radar extends DurableObject {
       const S = b.sumDay === today ? p.S : computeSummary(p.h, today);
       if ((S && S.n >= 3) || p.tr != null) summaries[pid] = { n: S?.n || 0, avg: S?.avg || 0, tr: p.tr ?? null };
     }
-    const sites = Object.keys(SITE_NAMES).filter(k => settings.sites[k] && now >= restUntil((state.sites || {})[k]) && (src === 'home' || !HOME_ONLY.has(k)) && (known ? known.includes(k) : ['amazon', 'noon'].includes(k)));
+    const sites = Object.keys(SITE_NAMES).filter(siteOk);
     return { jobs, sites, minDisc: settings.minDisc, summaries, watch: watch.filter(w => w.url && sites.includes(w.site)).map(w => ({ id: w.id, url: w.url, site: w.site })) };
   }
 
   // ---------- نتايج اللفّة ----------
   async report(R, origin, src = 'github') {
     const now = (this.env.PUSH_TEST && R.now) || Date.now(), today = cairoDay(now), hour = cairoParts(now).hour;   // R.now للاختبار بس
-    const K = this.getMany(['settings', 'state', 'snap', 'notified', 'watch', 'subs', 'taste', 'units']);
+    const K = this.getMany(['settings', 'state', 'snap', 'notified', 'watch', 'subs', 'taste', 'units', 'search', 'bought']);
     const settings = mergeSettings(K.settings), state = K.state || {}, snap = K.snap || {}, notified = K.notified || {}, taste = K.taste || {}, units = K.units || {};
     let watch = K.watch || [], subs = K.subs || [], subsChanged = false, unitsChanged = false;
+    const searches = K.search || [];
     const hidden = taste.h || {};
     const obs = (R.obs || []).filter(o => o && o.pid && o.price > 0 && SITE_NAMES[o.site] && (CAT_NAMES[o.cat]));
-    for (const o of obs) o.image = img(o.image);
+    for (const o of obs) { o.image = img(o.image); o.prime = o.site === 'amazon' && !!o.prime; if (o.prime) o.trusted = true; }
+    const models = {}, info = {};   // كود الموديل لكل منتج في اللفّة، و«رخيص/عادي/غالي» وأرخص موقع تاني
     const cats = [...new Set(obs.map(o => o.cat))];
     const H = this.getHist(cats);
     const counts = { hot: 0, good: 0, ign: 0, none: 0 };
@@ -163,7 +189,8 @@ export class Radar extends DurableObject {
       for (const o of L) {
         const p = b.p[o.pid] || (b.p[o.pid] = { h: [], S: null });
         Object.assign(p, { t: o.title, u: o.url, i: o.image, s: o.site, lp: o.price, la: now, ls: today });
-        if (!p.m || p.mt !== o.title || p.mv !== MODEL_V) { const m = extractModel(o.title); p.m = { c: m.codes, g: m.storage, u: m.cpu, k: m.k || null, r: m.r || null }; p.mt = o.title; p.mv = MODEL_V; }
+        if (!p.m || p.mt !== o.title || p.mv !== MODEL_V) { const m = extractModel(o.title); p.m = { c: m.codes, g: m.storage, u: m.cpu, k: m.k || null, r: m.r || null, ...(m.a ? { a: 1 } : {}) }; p.mt = o.title; p.mv = MODEL_V; }
+        models[o.pid] = modelOf(p.m);
         if (o.trusted === true || o.trusted === false) { p.tr = o.trusted; p.trd = today; }
         else if (p.tr != null && today - (p.trd || 0) <= 7) o.trusted = p.tr;
         const last = p.h[p.h.length - 1];
@@ -172,24 +199,24 @@ export class Radar extends DurableObject {
       // الحكم
       const prods = Object.entries(b.p);
       for (const o of L) {
-        // منتج ظاهر في قسمه (ومقارن بالمواقع التانية) وطلع تاني في كلماتك أو البحث بالاسم: حكم القسم هو اللي يفضل
-        if (cat === 'want' && snap[o.pid] && snap[o.pid].cat !== 'want') continue;
-        const p = b.p[o.pid], me = { codes: p.m.c, storage: p.m.g, cpu: p.m.u, k: p.m.k, r: p.m.r };
-        // نفس المنتج في مواقع تانية: بكود الموديل، أو (للموبايلات) بالاسم لو السعرين قريبين من بعض
+        const p = b.p[o.pid], me = models[o.pid];
+        // نفس المنتج في مواقع تانية: بكود الموديل، أو (للموبايلات) بالاسم لو السعرين قريبين من بعض (والإكسسوار عمره ما يبقى نفس الجهاز)
         const peers = me.codes.length || me.k ? prods.filter(([pid, q]) => {
           if (pid === o.pid || q.s === o.site || !SITE_NAMES[q.s] || q.la < now - PEER_MS || !q.m) return false;
-          const kind = sameModel(me, { codes: q.m.c, storage: q.m.g, cpu: q.m.u, k: q.m.k, r: q.m.r });
-          return kind === 'code' || (kind === 'name' && Math.max(q.lp, o.price) / Math.min(q.lp, o.price) <= NAME_RATIO);
+          return samePrice(me, modelOf(q.m), o.price, q.lp);
         }).map(([, q]) => ({ site: q.s, price: q.lp, trusted: q.tr ?? null, url: q.u })) : [];
         const J = judge({ ...o }, p.S, p.h, peers, settings, today, cat === 'want' ? null : settings.cats[cat]);
         const other = peers.reduce((m, q) => !m || q.price < m.price ? q : m, null), S = p.S && p.S.n >= 3 ? p.S : null;
+        info[o.pid] = { level: J.level, other, S };
+        // منتج ظاهر في قسمه (ومقارن بالمواقع التانية) وطلع تاني في كلماتك أو البحث بالاسم: حكم القسم هو اللي يفضل
+        if (cat === 'want' && snap[o.pid] && snap[o.pid].cat !== 'want') continue;
         let v = J.verdict === 'ignored' ? 'ign' : J.verdict;
         let vh = null;   // الحكم الحقيقي للي طنّشته (علشان لو رجّعته يرجع زي ما كان من غير ما نستنى لفّة)
         if (hidden[o.pid] && v !== 'none') { vh = v === 'ign' ? null : v; v = 'ign'; J.reason = 'انت طنّشته'; }
         counts[v]++;
         if (v === 'none') { delete snap[o.pid]; continue; }
         const prev = snap[o.pid];
-        snap[o.pid] = { pid: o.pid, site: o.site, cat, title: o.title, url: o.url, image: o.image || (prev && prev.image) || '', price: o.price, was: o.was || null, rating: o.rating || null, tr: o.trusted ?? null,
+        snap[o.pid] = { pid: o.pid, site: o.site, cat, title: o.title, url: o.url, image: o.image || (prev && prev.image) || '', price: o.price, was: o.was || null, rating: o.rating || null, tr: o.trusted ?? null, ...(o.prime ? { pr: 1 } : {}), lvl: J.level || null,
           avg: S ? S.avg : null, low: S ? S.min : null, other: other ? { s: other.site, p: other.price } : null,
           v, why: J.why, reason: J.reason || null, collecting: J.collecting, real: J.realDisc, shown: J.shownDisc, at: now, since: prev && prev.v === v ? prev.since : now,
           score: J.score, vh, others: peers.sort((x, y) => x.price - y.price).slice(0, 3).map(q => ({ s: q.site, p: q.price, u: q.url })),
@@ -230,17 +257,49 @@ export class Radar extends DurableObject {
     }
     for (const [q, g] of Object.entries(units)) if (g.at < now - 3 * 864e5) { delete units[q]; unitsChanged = true; }
 
+    // ---------- «دوّر على حاجة»: نتيجة البحث من كل المواقع ----------
+    const searchDone = [];
+    let searchChanged = false;
+    const readSites = Object.entries(R.status || {}).filter(([k, st]) => SITE_NAMES[k] && (st.ok || st.pages > 0)).map(([k]) => k);
+    for (const x of searches) {
+      const job = (R.jobs || []).find(j => j.s === x.id && j.q === x.q);
+      if (!job || (x.st !== 'wait' && x.st !== 'part')) continue;
+      const accQ = isAccessory(x.q) || accessoryLike(x.q);
+      let L = obs.filter(o => o.cat === 'want' && o.q === x.q && !bannedWord(o.title, settings.ban) && !hidden[o.pid] && (accQ || !accessoryLike(o.title)));
+      const strict = L.filter(o => matchesQuery(o.title, x.q));
+      if (strict.length) L = strict;
+      // البيت بيكمّل اللي GitHub مقراهوش (جوميا): نتايج المواقع اللي اتقرت دلوقتي بتتبدّل والباقي بيفضل
+      const keep = (x.res || []).filter(r => !readSites.includes(r.s));
+      const fresh = L.map(o => ({ pid: o.pid, s: o.site, t: short(o.title, 150), u: o.url, i: o.image || '', p: o.price, w: o.was || null, r: o.rating || null, tr: o.trusted ?? null, ...(o.prime ? { pr: 1 } : {}), ...(o.inStock === false ? { out: 1 } : {}), lv: info[o.pid]?.level || null }));
+      const seen = new Set();
+      x.res = [...fresh, ...keep].filter(r => !seen.has(r.pid) && seen.add(r.pid)).sort((a, b) => (a.out || 0) - (b.out || 0) || a.p - b.p).slice(0, 24);
+      x.sites = [...new Set([...(x.st === 'part' ? x.sites || [] : []), ...readSites])];
+      const first = x.st === 'wait';
+      x.st = src === 'github' && Object.keys(SITE_NAMES).some(k => HOME_ONLY.has(k) && settings.sites[k]) ? 'part' : 'done';
+      x.done = now; searchChanged = true;
+      if (first) searchDone.push(x);
+    }
+
     // ---------- المنتجات اللي بتتابعها ----------
     const watchHits = [];
     let watchChanged = false;
     // بالاسم: أي منتج في اللفّة دي اسمه فيه كل الكلام (من غير إكسسوارات ولا كلمات متطنّشة ولا خلصان)
     const searched = new Set((R.jobs || []).map(j => normName(j.q)));
     for (const x of watch.filter(w => w.q)) {
-      const L = obs.filter(o => o.inStock !== false && matchesQuery(o.title, x.q) && !(isAccessory(o.title) && !isAccessory(x.q)) && !bannedWord(o.title, settings.ban));
+      // «تابعه في كل المواقع» (x.m): نفس المنتج بكود الموديل. غير كده: أي منتج اسمه فيه كل الكلام
+      const L = x.m
+        ? obs.filter(o => o.inStock !== false && (o.pid === x.pid || (models[o.pid] && samePrice(modelOf(x.m), models[o.pid], x.ref || o.price, o.price))))
+        : obs.filter(o => o.inStock !== false && matchesQuery(o.title, x.q) && !(isAccessory(o.title) && !isAccessory(x.q)) && !bannedWord(o.title, settings.ban));
       const wasSearched = searched.has(normName(x.q));
       if (!L.length) { if (wasSearched) { x.checked = now; x.err = x.price == null ? 'ملقيناش حاجة بالاسم ده لسه' : null; watchChanged = true; } continue; }
-      const best = L.reduce((a, b) => b.price < a.price ? b : a);
-      Object.assign(x, { checked: now, err: null, price: best.price, at: now, title: short(best.title, 200), url: best.url, site: best.site, image: img(best.image) || x.image || null, n: L.length, inStock: true });
+      // آخر سعر لكل منتج لقيناه (آخر 36 ساعة): لفّة مدوّرتش في موقع متخلّيش السعر يطلع غلط
+      const ps = Object.fromEntries(Object.entries(x.ps || {}).filter(([, v]) => SITE_NAMES[v.s] && v.at >= now - PEER_MS));
+      for (const o of L) ps[o.pid] = { s: o.site, p: o.price, at: now, u: o.url, t: short(o.title, 200), i: img(o.image) };
+      const top = Object.entries(ps).sort((a, b) => a[1].p - b[1].p).slice(0, 12);
+      const [bpid, b] = top[0];
+      const best = { price: b.p, url: b.u, site: b.s, title: b.t, image: b.i, pid: bpid };
+      Object.assign(x, { ps: Object.fromEntries(top), checked: now, err: null, price: best.price, at: now, title: x.m ? x.title : best.title, url: best.url, site: best.site, image: best.image || x.image || null, n: L.length, inStock: true, lvl: info[best.pid]?.level || x.lvl || null, ...(x.m ? { sites: [...new Set(top.map(e => e[1].s))] } : {}) });
+      if (x.p0 == null) x.p0 = best.price;
       x.low = x.low ? Math.min(x.low, best.price) : best.price;
       watchChanged = true;
       if (best.price <= x.target && (x.notified == null || best.price < x.notified)) { x.notified = best.price; watchHits.push(x); }
@@ -251,6 +310,7 @@ export class Radar extends DurableObject {
       x.checked = now;
       if (!w.ok) { x.err = short(w.reason, 80); continue; }
       x.err = null; x.price = w.price; x.at = now; x.inStock = w.inStock !== false;
+      if (x.p0 == null) x.p0 = w.price;
       if (w.title) x.title = short(w.title, 200);
       if (img(w.image)) x.image = img(w.image);
       x.low = x.low ? Math.min(x.low, w.price) : w.price;
@@ -293,8 +353,29 @@ export class Radar extends DurableObject {
     }
     // 🆕 الأداة اتحدّثت: مرة واحدة لكل الموبايلات (صاحب الأداة واللي معاه)
     if ((state.ann || 0) < ANNOUNCE && hour >= 9 && hour < 23) {
-      msgs.push({ title: '🆕 رادار العروض اتحدّث', body: 'درجة من 10 لكل عرض، ورسمة لسعر أي منتج (دوس عليه)، وسعر الكيلو في السوبر ماركت، وتتابع أي منتج باسمه، وكل يوم 9 الصبح أحسن 5 عروض.', app: origin, tag: 'ann' });
+      msgs.push({ title: '🆕 رادار العروض اتحدّث', body: 'عروض أقل بس كلها تستاهل، وPrime أمازون أعلى ثقة، وكل منتج مكتوب عليه رخيص ولا غالي، وتقدر تدوّر على أي حاجة ناوي تشتريها، وعدّاد «وفّرت كام»، وملخص كل جمعة.', app: origin, tag: 'ann' });
       state.ann = ANNOUNCE;
+    }
+    // 🏆 أحسن عروض الأسبوع (بتتجمع من كل لفّة: 8 بالدرجة، آخر 7 أيام)
+    const tops = (state.top || []).filter(t => t.d >= today - 6 && !hidden[t.pid]);
+    for (const it of Object.values(snap)) {
+      if (it.at !== now || (it.v !== 'hot' && it.v !== 'good') || hidden[it.pid]) continue;
+      const sc = clampSc((it.score ?? 5) + tasteAdj(taste, it.cat)), ex = tops.find(t => t.pid === it.pid);
+      const row = { pid: it.pid, t: short(it.title, 120), p: it.price, s: it.site, sc, d: today, u: it.url, i: it.image || '', c: it.cat, ...(it.pr ? { pr: 1 } : {}) };
+      if (ex) { if (sc >= ex.sc || it.price < ex.p) Object.assign(ex, row); } else tops.push(row);
+    }
+    state.top = tops.sort((a, b) => b.sc - a.sc || a.p - b.p).slice(0, 8);
+    // 📅 ملخص الجمعة (أول لفّة بعد 10 الصبح): أحسن عروض الأسبوع، واللي بتتابعه ونزل، وانت وفّرت كام
+    const weekly = [];
+    if (settings.notify.weekly && !quiet && hour >= 10 && isFriday(today) && state.weekDay !== today && !R.search) {
+      state.weekDay = today;
+      const best = state.top.slice(0, 3).map(t => `🏆 ${short(t.t, 40)} — ${fmt(t.p)} ج (${t.sc}/10)`);
+      const drops = watch.filter(w => w.price != null && (w.wp ?? w.p0) != null && w.price < (w.wp ?? w.p0)).map(w => `👁 ${short(w.q || w.title || 'منتج بتابعه', 30)} نزل من ${fmt(w.wp ?? w.p0)} لـ ${fmt(w.price)} ج`);
+      for (const w of watch) if (w.price != null) { w.wp = w.price; watchChanged = true; }
+      const B = (K.bought || []).filter(b => b.at >= now - 7 * 864e5), saved = B.reduce((t, b) => t + (b.sv || 0), 0);
+      const mine = [...(saved > 0 ? [`💰 وفّرت ${fmt(saved)} ج الأسبوع ده (${B.length} ${B.length === 1 ? 'حاجة' : 'حاجات'})`] : []), ...drops.slice(0, 2), ...best].slice(0, 4);
+      if (mine.length) weekly.push({ to: 'owner', m: { title: '📅 ملخص الأسبوع', body: mine.join('\n'), app: origin, tag: 'weekly', image: state.top[0]?.i || undefined } });
+      if (best.length) weekly.push({ to: 'guest', m: { title: '📅 أحسن عروض الأسبوع', body: best.join('\n'), app: origin, tag: 'weekly', image: state.top[0]?.i || undefined } });
     }
     let sent = 0;
     const sendTo = async (list, m) => {
@@ -303,6 +384,14 @@ export class Radar extends DurableObject {
       return r.sent;
     };
     for (const m of msgs) sent += await sendTo(subs, m);
+    for (const w of weekly) sent += await sendTo(subs.filter(x => w.to === 'guest' ? x.g : !x.g), w.m);
+    // 🔎 نتيجة البحث جاهزة (لصاحب الأداة بس)
+    for (const x of searchDone) {
+      const b = (x.res || []).find(r => !r.out);
+      sent += await sendTo(subs.filter(y => !y.g), b
+        ? { title: `🔎 لقينا «${short(x.q, 30)}» في ${x.sites.length} ${x.sites.length === 1 ? 'موقع' : 'مواقع'}`, body: `أرخص واحد: ${fmt(b.p)} ج في ${SITE_NAMES[b.s]}${b.pr ? ' (Prime)' : ''}\n${short(b.t, 70)}${b.lv ? '\n' + (b.lv.lv === 'low' ? '👍 ' : b.lv.lv === 'high' ? '✋ ' : '') + b.lv.why : ''}`, app: origin, hash: '#search=' + x.id, tag: 's' + x.id, image: b.i || undefined }
+        : { title: `🔎 ملقيناش «${short(x.q, 30)}»`, body: 'جرّب تكتبه بطريقة تانية (مثلاً اسم الماركة والموديل)', app: origin, hash: '#search=' + x.id, tag: 's' + x.id });
+    }
 
     // ---------- حالة المواقع واللفّة ----------
     state.sites = state.sites || {};
@@ -334,22 +423,25 @@ export class Radar extends DurableObject {
     for (const m of alerts) sent += await sendTo(subs.filter(x => !x.g), m);
     if (subsChanged) this.put('subs', subs);
     if (src === 'home') state.lastHome = now;
-    state.lastRun = { at: now, src, took: Math.round(((R.finishedAt || now) - (R.startedAt || now)) / 1000), jobs: (R.jobs || []).map(j => ({ cat: j.cat, q: j.q })), counts, sent };
+    // لفّة البحث السريعة (GitHub) مش لفّة عادية: آخر لفّة بتفضل زي ما هي
+    if (R.search) state.lastSearch = now;
+    else state.lastRun = { at: now, src, took: Math.round(((R.finishedAt || now) - (R.startedAt || now)) / 1000), jobs: (R.jobs || []).map(j => ({ cat: j.cat, q: j.q })), counts, sent };
     this.put('state', state);
     this.put('snap', snap);
     if (toSend.length) this.put('notified', notified);
     if (watchChanged) this.put('watch', watch);
     if (unitsChanged) this.put('units', units);
+    if (searchChanged) this.put('search', searches);
     return { ok: true, products: obs.length, ...counts, notifications: sent, queued: quiet ? items.length : 0 };
   }
 
   // ---------- الأداة ----------
   app(now = Date.now(), full = false, origin = '') {
-    const K = this.getMany(['settings', 'state', 'snap', 'watch', 'subs', 'taste', 'units']);
+    const K = this.getMany(['settings', 'state', 'snap', 'watch', 'subs', 'taste', 'units', ...(full ? ['search', 'bought'] : [])]);
     const settings = mergeSettings(K.settings), state = K.state || {}, snap = K.snap || {}, taste = K.taste || {}, hidden = taste.h || {};
     // الدرجة بعد ذوقك (sc)، واللي طنّشته بينزل تحت مع المتطنّش
     const items = Object.values(snap).filter(it => settings.sites[it.site]).map(it => {
-      const score = it.score ?? scoreOf({ hasHistory: !it.collecting, realDisc: it.real, shownDisc: it.shown, trusted: it.tr, rating: it.rating, peerGap: it.other && it.other.p > it.price ? (it.other.p - it.price) / it.other.p : 0 });
+      const score = it.score ?? scoreOf({ hasHistory: !it.collecting, realDisc: it.real, shownDisc: it.shown, trusted: it.tr, prime: !!it.pr, rating: it.rating, peerGap: it.other && it.other.p > it.price ? (it.other.p - it.price) / it.other.p : 0 });
       const x = { ...it, score, sc: clampSc(score + tasteAdj(taste, it.cat)) };
       if (hidden[it.pid]) Object.assign(x, { v: 'ign', reason: 'انت طنّشته', hid: 1 });
       else if (it.vh && it.reason === 'انت طنّشته') Object.assign(x, { v: it.vh, reason: null });
@@ -366,7 +458,9 @@ export class Radar extends DurableObject {
     }));
     const units = Object.entries(K.units || {}).filter(() => settings.cats.grocery.on).sort((a, b) => b[1].at - a[1].at).map(([q, g]) => ({ q, ...g, list: g.list.filter(x => settings.sites[x.site] && !hidden[x.pid]) })).filter(g => g.list.length);
     const tasteSum = full ? { hidden: Object.keys(hidden).length, adj: Object.fromEntries(Object.keys(taste.c || {}).map(c => [c, tasteAdj(taste, c)]).filter(([, a]) => a)) } : null;
-    return { now, settings, items, stats, lastRun: state.lastRun || null, sites, alarm: this.alarmInfo(origin, full), watch: (K.watch || []).filter(w => w.q || SITE_NAMES[w.site]), tracked, subs: (K.subs || []).length, subsGuest: (K.subs || []).filter(x => x.g).length, queued: (state.queue || []).length, units, taste: tasteSum };
+    const week = (state.top || []).filter(t => settings.sites[t.s] && !hidden[t.pid] && t.d >= cairoDay(now) - 6);
+    return { now, settings, items, stats, lastRun: state.lastRun || null, sites, alarm: this.alarmInfo(origin, full), watch: (K.watch || []).filter(w => w.q || SITE_NAMES[w.site]), tracked, subs: (K.subs || []).length, subsGuest: (K.subs || []).filter(x => x.g).length, queued: (state.queue || []).length, units, taste: tasteSum,
+      week, searches: full ? K.search || [] : null, bought: full ? boughtSum(K.bought || [], now) : null, fast: full ? !!this.getMany(['gh']).gh?.token : false };
   }
   // تفاصيل منتج: تاريخ سعره (أقل سعر في كل يوم) علشان الرسمة
   item(pid, now = Date.now()) {
@@ -393,6 +487,66 @@ export class Radar extends DurableObject {
     this.put('taste', taste);
     return { ok: true, taste: { hidden: Object.keys(taste.h).length, adj: Object.fromEntries(Object.keys(taste.c).map(c => [c, tasteAdj(taste, c)]).filter(([, a]) => a)) } };
   }
+  // ---------- «دوّر على حاجة» ----------
+  async search(q, now = Date.now()) {
+    q = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!normName(q).split(' ').some(w => w.length >= 2)) return { ok: false, error: 'اكتب اسم الحاجة (مثلاً: غسالة توشيبا 8 كيلو)' };
+    let searches = this.getMany(['search']).search || [];
+    const ex = searches.find(x => normName(x.q) === normName(q));
+    // نفس الكلمة من أقل من ساعة: النتيجة اللي عندنا لسه جديدة
+    if (ex && ex.st !== 'wait' && now - (ex.done || 0) < 3600e3) return { ok: true, searches, id: ex.id, cached: true };
+    searches = searches.filter(x => x !== ex);
+    const x = { id: crypto.randomUUID().slice(0, 8), q, at: now, st: 'wait', res: ex?.res || [], sites: [] };
+    searches.unshift(x);
+    this.put('search', searches.slice(0, MAX_SEARCH));
+    const fast = await this.dispatch(now, true);
+    return { ok: true, searches: searches.slice(0, MAX_SEARCH), id: x.id, fast: !!fast.dispatched };
+  }
+  delSearch(id) {
+    const searches = (this.getMany(['search']).search || []).filter(x => x.id !== id);
+    this.put('search', searches);
+    return { ok: true, searches };
+  }
+  // ---------- «اشتريته» وعدّاد «وفّرت كام» ----------
+  // وفّرت = سعره العادي (من تاريخه) ناقص اللي دفعته، ولو لسه جديد علينا: سعر نفس المنتج في الموقع التاني ناقص اللي دفعته
+  bought(pid, now = Date.now()) {
+    const K = this.getMany(['snap', 'search', 'bought']);
+    let it = (K.snap || {})[pid], row = null;
+    if (it) {
+      const ref = !it.collecting && it.real != null && it.real < 1 ? it.price / (1 - it.real) : null;
+      const sv = ref ? ref - it.price : it.other && it.other.p > it.price ? it.other.p - it.price : 0;
+      row = { pid, t: short(it.title, 140), s: it.site, p: it.price, sv: Math.max(0, Math.round(sv)), i: it.image || '', u: it.url };
+    } else {
+      const r = (K.search || []).flatMap(x => x.res || []).find(r => r.pid === pid);
+      if (!r) return { ok: false, error: 'المنتج ده مبقاش عندنا' };
+      const lv = r.lv, sv = lv && lv.avg && lv.avg > r.p ? lv.avg - r.p : 0;
+      row = { pid, t: short(r.t, 140), s: r.s, p: r.p, sv: Math.max(0, Math.round(sv)), i: r.i || '', u: r.u };
+    }
+    let L = K.bought || [];
+    if (L.some(b => b.pid === pid && now - b.at < 3 * 864e5)) return { ok: true, bought: boughtSum(L, now), dup: true };
+    L = [{ id: crypto.randomUUID().slice(0, 8), ...row, at: now }, ...L].slice(0, MAX_BOUGHT);
+    this.put('bought', L);
+    return { ok: true, bought: boughtSum(L, now), saved: row.sv };
+  }
+  delBought(id, now = Date.now()) {
+    const L = (this.getMany(['bought']).bought || []).filter(b => b.id !== id);
+    this.put('bought', L);
+    return { ok: true, bought: boughtSum(L, now) };
+  }
+  // ---------- نسخة احتياطية (كمبيوتر البيت بياخدها كل يوم) ----------
+  // كل التخزين زي ما هو (من غير مفتاح GitHub): الـ JSON متخزن نص، فبنلزقه من غير ما نفكّه
+  backup() {
+    const kv = [...this.sql.exec('SELECT k, v FROM kv')].filter(r => r.k !== 'gh' && r.k !== 'viewkey').map(r => JSON.stringify(r.k) + ':' + r.v);
+    const hist = [...this.sql.exec('SELECT cat, v FROM hist')].map(r => JSON.stringify(r.cat) + ':' + r.v);
+    return `{"v":1,"at":${Date.now()},"kv":{${kv.join(',')}},"hist":{${hist.join(',')}}}`;
+  }
+  restore(b) {
+    if (!b || b.v !== 1 || typeof b.kv !== 'object' || typeof b.hist !== 'object') return { ok: false, error: 'ده مش ملف نسخة احتياطية' };
+    let n = 0;
+    for (const [k, v] of Object.entries(b.kv)) if (k !== 'gh' && k !== 'viewkey') { this.put(k, v); n++; }
+    for (const [c, v] of Object.entries(b.hist)) if (CAT_NAMES[c]) { this.putHist(c, v); n++; }
+    return { ok: true, rows: n };
+  }
   saveSettings(b) {
     const s = mergeSettings(b);
     const num = x => (x === '' || x == null || !Number.isFinite(+x) || +x < 0) ? null : Math.round(+x);
@@ -403,11 +557,34 @@ export class Radar extends DurableObject {
     s.trustedOnly = !!s.trustedOnly;
     const words = L => [...new Set((Array.isArray(L) ? L : []).map(w => String(w).trim().slice(0, 40)).filter(Boolean))].slice(0, 30);
     s.want = words(s.want); s.ban = words(s.ban);
-    s.notify = { hotOnly: !!s.notify.hotOnly, quiet: !!s.notify.quiet, watch: !!s.notify.watch, digest: !!s.notify.digest, alerts: !!s.notify.alerts };
+    s.notify = { hotOnly: !!s.notify.hotOnly, quiet: !!s.notify.quiet, watch: !!s.notify.watch, digest: !!s.notify.digest, alerts: !!s.notify.alerts, weekly: !!s.notify.weekly };
     this.put('settings', s);
     return { ok: true, settings: s };
   }
   addWatch(b) {
+    // «تابعه في كل المواقع» من صفحة المنتج: بندوّر بكود الموديل (أو اسم الموبايل) في كل لفّة، والمطابقة بالموديل بالظبط
+    if (b.pid != null) {
+      const K = this.getMany(['snap', 'search', 'watch']), pid = String(b.pid);
+      const it = (K.snap || {})[pid], r = it ? null : (K.search || []).flatMap(x => x.res || []).find(r => r.pid === pid);
+      const src = it ? { t: it.title, s: it.site, u: it.url, i: it.image, p: it.price } : r ? { t: r.t, s: r.s, u: r.u, i: r.i, p: r.p } : null;
+      if (!src) return { ok: false, error: 'المنتج ده مبقاش عندنا' };
+      const target = Math.round(+b.target);
+      if (!(target > 0)) return { ok: false, error: 'اكتب السعر اللي عاوزه' };
+      const m = extractModel(src.t), watch = K.watch || [];
+      const mm = { c: m.codes, g: m.storage, u: m.cpu, k: m.k || null, r: m.r || null, ...(m.a ? { a: 1 } : {}) };
+      const q = m.codes[0] || (m.k ? m.k.replace('|', ' ') : null);
+      if (!q) {
+        // ملوش رقم موديل: بنتابع لينكه هو (أمازون ونون بس)
+        if (src.s === 'amazon' || src.s === 'noon') return this.addWatch({ url: src.u, target });
+        return { ok: false, error: 'المنتج ده ملوش رقم موديل نعرف ندوّر بيه في المواقع التانية' };
+      }
+      const ex = watch.find(w => w.m && (w.pid === pid || w.q === q));
+      if (!ex && watch.length >= MAX_WATCH) return { ok: false, error: `أقصى حاجة ${MAX_WATCH} منتج` };
+      if (ex) { ex.target = target; ex.notified = null; }
+      else watch.push({ id: crypto.randomUUID().slice(0, 8), q, m: mm, pid, ref: src.p, target, title: short(src.t, 200), site: src.s, url: src.u, image: img(src.i) || null, price: src.p, p0: src.p, low: src.p, at: Date.now(), added: Date.now(), notified: null });
+      this.put('watch', watch);
+      return { ok: true, watch };
+    }
     if (b.q != null) {
       const q = String(b.q).replace(/\s+/g, ' ').trim().slice(0, 60), target = Math.round(+b.target);
       if (!normName(q).split(' ').some(w => w.length >= 2)) return { ok: false, error: 'اكتب اسم المنتج (زي: ايفون 15 برو)' };
@@ -496,21 +673,29 @@ export class Radar extends DurableObject {
     }
     return this.dispatch(now);
   }
-  async dispatch(now) {
+  // search: لفّة GitHub سريعة للبحث بس (مرة كل 5 دقايق بالكتير، حتى لو كمبيوتر البيت شغال)
+  async dispatch(now, search = false) {
     const { gh, state: st0 } = this.getMany(['gh', 'state']), state = st0 || {};
     if (!gh?.token) return { ok: false, msg: 'مفيش مفتاح GitHub' };
-    if (state.lastHome && now - state.lastHome < 90 * 60e3) return { ok: true, skip: 'كمبيوتر البيت شغال' };
-    if (state.lastRun && now - state.lastRun.at < 25 * 60e3) return { ok: true, skip: 'آخر لفّة كانت من أقل من 25 دقيقة' };
-    if (state.pending && now - state.pending < PENDING_MS) return { ok: true, skip: 'فيه لفّة لسه بادية' };
-    // بنحجز قبل ما نكلم GitHub علشان خبطتين ورا بعض ميشغّلوش لفّتين
-    state.pending = now; this.put('state', state);
+    if (search) {
+      if (state.searchAt && now - state.searchAt < SEARCH_GAP_MS) return { ok: true, skip: 'فيه بحث لسه بادي' };
+      state.searchAt = now;
+    } else {
+      if (state.lastHome && now - state.lastHome < 90 * 60e3) return { ok: true, skip: 'كمبيوتر البيت شغال' };
+      if (state.lastRun && now - state.lastRun.at < 25 * 60e3) return { ok: true, skip: 'آخر لفّة كانت من أقل من 25 دقيقة' };
+      if (state.pending && now - state.pending < PENDING_MS) return { ok: true, skip: 'فيه لفّة لسه بادية' };
+      // بنحجز قبل ما نكلم GitHub علشان خبطتين ورا بعض ميشغّلوش لفّتين
+      state.pending = now;
+    }
+    this.put('state', state);
     let ok = false, msg = null;
     try {
-      const r = await fetch(`${ghApi(this.env)}/repos/${this.env.REPO}/actions/workflows/scan.yml/dispatches`, { method: 'POST', headers: { ...ghHeaders(gh.token), 'content-type': 'application/json' }, body: JSON.stringify({ ref: 'main' }) });
+      const r = await fetch(`${ghApi(this.env)}/repos/${this.env.REPO}/actions/workflows/scan.yml/dispatches`, { method: 'POST', headers: { ...ghHeaders(gh.token), 'content-type': 'application/json' }, body: JSON.stringify(search ? { ref: 'main', inputs: { search: '1' } } : { ref: 'main' }) });
       ok = r.ok; if (!ok) msg = ghErr(r.status);
     } catch (e) { msg = 'GitHub مردّش'; }
     const K = this.getMany(['gh', 'state']);   // ممكن حاجة اتغيرت وإحنا مستنيين GitHub
-    if (!ok && K.state) { delete K.state.pending; this.put('state', K.state); }
+    if (!ok && K.state) { if (search) delete K.state.searchAt; else delete K.state.pending; this.put('state', K.state); }
+    if (search) return { ok: true, dispatched: ok, msg };
     if (K.gh) { K.gh.last = { at: now, ok, msg }; this.put('gh', K.gh); }
     return { ok: true, dispatched: ok, msg };
   }
@@ -551,7 +736,14 @@ export default {
       else if (auth.startsWith('Secret ') && env.RUN_SECRET) { ok = same(auth.slice(7), env.RUN_SECRET); src = 'home'; }
       if (!ok) return json({ ok: false, error: 'unauthorized' }, 401);
       if (path === '/api/run/page') return getSitePage(url.searchParams.get('u') || '');
-      if (path === '/api/run/plan') return json(await db.plan(src, { force: url.searchParams.get('force') === '1', check: url.searchParams.get('check') === '1', known: url.searchParams.get('sites') ? url.searchParams.get('sites').split(',') : null, now: (env.PUSH_TEST && +url.searchParams.get('now')) || Date.now() }));   // now للاختبار بس
+      // النسخة الاحتياطية واسترجاعها: كمبيوتر البيت بس (بالسر بتاعه)
+      if (path === '/api/run/backup' || path === '/api/run/restore') {
+        if (src !== 'home') return json({ ok: false, error: 'كمبيوتر البيت بس' }, 403);
+        if (path === '/api/run/backup') return new Response(await db.backup(), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+        if (req.method === 'POST' && url.searchParams.get('confirm') === '1') return json(await db.restore(await req.json().catch(() => null)));
+        return json({ ok: false }, 400);
+      }
+      if (path === '/api/run/plan') return json(await db.plan(src, { search: url.searchParams.get('search') === '1', force: url.searchParams.get('force') === '1', check: url.searchParams.get('check') === '1', known: url.searchParams.get('sites') ? url.searchParams.get('sites').split(',') : null, now: (env.PUSH_TEST && +url.searchParams.get('now')) || Date.now() }));   // now للاختبار بس
       if (path === '/api/run/report' && req.method === 'POST') return json(await db.report(await req.json(), url.origin, src));
       if (path === '/api/run/viewkey' && req.method === 'POST') return json(await db.viewKey());
       return json({ ok: false }, 404);
@@ -579,6 +771,10 @@ export default {
       if (path === '/api/alarm') return json(await db.saveGh(b.token, url.origin));
       if (path === '/api/alarm/delete') return json(await db.delGh(url.origin));
       if (path === '/api/watch/delete') return json(await db.delWatch(String(b.id || '')));
+      if (path === '/api/search') return json(await db.search(b.q, (env.PUSH_TEST && +url.searchParams.get('now')) || Date.now()));   // now للاختبار بس
+      if (path === '/api/search/delete') return json(await db.delSearch(String(b.id || '')));
+      if (path === '/api/bought') return json(await db.bought(String(b.pid || '')));
+      if (path === '/api/bought/delete') return json(await db.delBought(String(b.id || '')));
       if (path === '/api/taste') return json(await db.taste(String(b.pid || ''), ['hide', 'unhide', 'open', 'reset'].includes(b.act) ? b.act : 'open'));
       if (path === '/api/subscribe') return json(await db.subscribe(b.sub, url.origin));
       if (path === '/api/unsubscribe') return json(await db.unsubscribe(String(b.endpoint || '')));

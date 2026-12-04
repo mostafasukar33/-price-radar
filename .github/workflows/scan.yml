@@ -5,6 +5,10 @@ on:
   schedule:
     - cron: '7,17,27,37,47,57 * * * *'
   workflow_dispatch:
+    inputs:
+      search:
+        description: '1 = «دوّر على حاجة» من الأداة (البحث بس)'
+        default: ''
   push:
     branches: [main]
     paths: ['.github/run-now']
@@ -13,7 +17,7 @@ permissions:
   id-token: write
   actions: write
 concurrency:
-  group: scan
+  group: scan-${{ github.event.inputs.search == '1' && 'search' || 'main' }}
   cancel-in-progress: false
 jobs:
   scan:
@@ -22,6 +26,7 @@ jobs:
     env:
       TZ: Africa/Cairo
       WORKER: https://price-radar.mostafasukar33.workers.dev
+      SEARCH: ${{ github.event.inputs.search }}
     steps:
       # سؤال سريع قبل أي تحميل: فيه لفّة دلوقتي؟ (لو السؤال نفسه فشل بنلف عادي)
       - name: فيه لفّة؟

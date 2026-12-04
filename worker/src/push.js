@@ -31,7 +31,7 @@ export async function pushSend(env, subs, msg) {
   const te = new TextEncoder(), jwk = JSON.parse(env.VAPID_JWK);
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   // msg.app = لينك الأداة نفسها: كل موبايل بياخده بمفتاحه (صاحب الأداة APP_KEY، والضيف GUEST_KEY) علشان مفتاح صاحب الأداة ميوصلش لحد
-  const payload = g => JSON.stringify({ title: clip(msg.title, 90), body: clip(msg.body, 300), url: clip(msg.app ? msg.app + '/?k=' + encodeURIComponent((g ? env.GUEST_KEY : env.APP_KEY) || '') : msg.url, 600), tag: clip(msg.tag, 60), image: clip(msg.image, 600) });
+  const payload = g => JSON.stringify({ title: clip(msg.title, 90), body: clip(msg.body, 300), url: clip(msg.app ? msg.app + '/?k=' + encodeURIComponent((g ? env.GUEST_KEY : env.APP_KEY) || '') + (msg.hash || '') : msg.url, 600), tag: clip(msg.tag, 60), image: clip(msg.image, 600) });
   const texts = [payload(false), payload(true)];
   let sent = 0;
   const alive = [];

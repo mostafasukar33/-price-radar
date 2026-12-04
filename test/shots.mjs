@@ -30,6 +30,10 @@ for (const theme of ['light', 'dark']) {
   const det = await page.$('details.ignored');
   if (det) { await det.evaluate(d => { d.open = true; d.scrollIntoView({ block: 'start' }); window.scrollBy(0, -120); }); await shot('3-ignored'); }
   await page.evaluate(() => window.scrollTo(0, 0));
+  // صفحة المنتج (رخيص ولا غالي، تابعه، اشتريته)
+  if (await page.$('.deal')) { await page.click('.deal'); await page.waitForSelector('#itemSheet:not([hidden]) .ihead'); await page.waitForTimeout(900); await shot('8-item'); await page.evaluate(() => document.querySelector('#itemSheet').scrollTo(0, 560)); await shot('8b-item-chart'); await page.goBack(); await page.waitForTimeout(400); }
+  // 🔎 دوّر على حاجة (لصاحب الأداة بس)
+  if (await page.$('#openSearch')) { await page.click('#openSearch'); await page.waitForSelector('#searchSheet:not([hidden]) #slist'); await shot('9-search'); await page.evaluate(() => document.querySelector('#searchSheet').scrollTo(0, 520)); await shot('9b-search-more'); await page.goBack(); await page.waitForTimeout(400); }
   await page.click('[data-tab="watch"]'); await shot('4-watch');
   await page.click('#openSettings'); await page.waitForSelector('#settings:not([hidden]) .group'); await shot('5-settings');
   await page.evaluate(() => document.querySelector('#settings').scrollTo(0, 900)); await shot('6-settings-cats');

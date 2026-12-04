@@ -106,7 +106,8 @@ await step('الخطة بتلف على الأقسام (كمبيوتر البيت
   s.want = ['ps5']; s.cats.laptops.on = false; s.cats.kitchen.on = false; s.sites.noon = false;
   assert.equal((await app('/api/settings', s)).ok, true);
   const p3 = await run('/api/run/plan');
-  assert.deepEqual(p3.jobs, [{ cat: 'home', q: 'مفرش سرير' }, { cat: 'kids', q: 'العاب اطفال' }, { cat: 'sports', q: 'مشاية كهربائية' }, { cat: 'phones', q: 'ايفون' }, { cat: 'want', q: 'ps5' }]);   // 11 قسم شغال، والدور واقف عند رقم 8، والموبايلات تاني كلمة
+  // 11 قسم شغال: الأقسام اللي مجالهاش الدور (رصيدها أكبر) الأول
+  assert.deepEqual(p3.jobs, [{ cat: 'fashion', q: 'حذاء رياضي' }, { cat: 'gaming', q: 'بلايستيشن 5' }, { cat: 'home', q: 'مفرش سرير' }, { cat: 'kids', q: 'العاب اطفال' }, { cat: 'want', q: 'ps5' }]);
   assert.deepEqual(p3.sites, ['amazon']);
   s.want = []; s.cats.laptops.on = true; s.cats.kitchen.on = true; s.sites.noon = true;
   await app('/api/settings', s);
@@ -148,7 +149,7 @@ const O = (pid, site, title, price, extra = {}) => ({ pid, site, cat: 'audio', q
 const report = (now, obs, extra = {}) => run('/api/run/report', { now, startedAt: now - 90e3, finishedAt: now, jobs: [{ cat: 'audio', q: 'سماعات سوني' }], status: { amazon: { ok: true, pages: 1, items: obs.length }, noon: { ok: true, pages: 1, items: 1 }, jumia: { ok: false, pages: 0, items: 0, reason: 'الموقع منع (HTTP 403)' } }, obs, watch: [], ...extra });
 
 await step('5 أيام أسعار عادية: مفيش لقطات ولا إشعارات (نون بس ✅ لأنه أرخص موقع لنفس السماعة)، وإشعار «اتحدّثت» مرة واحدة', async () => {
-  const s0 = (await app('/api/app')).settings; s0.notify.digest = false; await app('/api/settings', s0);   // إشعار الصبح ليه تجربة لوحده
+  const s0 = (await app('/api/app')).settings; s0.notify.digest = false; s0.notify.weekly = false; await app('/api/settings', s0);   // إشعار الصبح وملخص الجمعة ليهم تجربة لوحدهم
   const n0 = got.length;
   for (let d = 0; d < 5; d++) {
     const r = await report(at(d), [
@@ -424,6 +425,133 @@ await step('🛎️ التنبيهات: موقع بقاله 6 ساعات مقف�
   await fetch(BASE + '/api/tick?t=' + t + '&now=' + at(10, 20, 10));
   assert.equal(got.slice(n0).filter(m => m.title === '⏸️ اللفّات واقفة').length, 1);
   await app('/api/alarm/delete', {});
+});
+
+// ---------- الأداة الأحترف: الفرق اللي يستاهل، Prime، الإكسسوارات، رخيص/غالي، البحث، تابعه في كل المواقع، اشتريته، ملخص الجمعة، النسخة الاحتياطية، الأقسام بذوقك ----------
+const A1 = (pid, site, title, price, extra = {}) => O(pid, site, title, price, { cat: 'audio', ...extra });
+await step('فرق 4 جنيه مش عرض، وPrime أعلى ثقة، والريموت مش التلفزيون', async () => {
+  const r = await report(at(11, 12), [
+    A1('amazon:BPR1', 'amazon', 'Sony WH-CH720N Wireless Noise Cancelling Headphones', 3000, { prime: true }),
+    A1('noon:NPR1', 'noon', 'سماعة سوني WH-CH720N لاسلكية', 3500),
+    A1('amazon:BSG1', 'amazon', 'Kenwood Blender 1000W BLM45.240SS', 2995),
+    A1('noon:NSG1', 'noon', 'كينوود خلاط + مطحنة BLM45.240SS', 2999),
+    A1('noon:NRM1', 'noon', 'جهاز تحكم عن بعد بديل لتلفزيون ال جي 55NU850B6LA', 300),
+    A1('amazon:BTV1', 'amazon', 'LG 55NU850B6LA Smart TV 55 inch NanoCell', 25000),
+  ]);
+  const A = await app('/api/app'), pr = A.items.find(i => i.pid === 'amazon:BPR1');
+  assert.equal(pr.v, 'hot');                                            // أرخص بـ 14% و Prime = موثوق
+  assert.equal(pr.pr, 1); assert.equal(pr.tr, true);
+  assert.ok(pr.why.includes('✔ Prime: أمازون بيشحنه ويضمن الرجوع ⭐4.6'), JSON.stringify(pr.why));
+  assert.equal(pr.score, 6);                                            // 1 + (0.5 + 2.38) + Prime 1.5 + تقييم 0.5 = 5.88 → 6
+  assert.equal(pr.lvl.lv, 'low'); assert.equal(pr.lvl.why, 'أرخص من نون بـ 500 ج');
+  assert.equal(A.items.find(i => i.pid === 'amazon:BSG1'), undefined);  // أرخص بـ 4 جنيه بس
+  assert.equal(A.items.find(i => i.pid === 'noon:NRM1'), undefined);    // ريموت «بديل» مش نفس التلفزيون
+  assert.equal(r.hot, 1);
+});
+
+let sid;
+await step('🔎 دوّر على حاجة: اللفّة الجاية بتدوّر عليها في كل المواقع وبيجيلك إشعار بالنتيجة', async () => {
+  assert.equal((await app('/api/search', { q: 'غسالة' }, GUEST_KEY)).status, 403);
+  assert.equal((await app('/api/search', { q: ' ' })).ok, false);
+  const s1 = await app('/api/search', { q: 'غسالة توشيبا 8 كيلو' });
+  assert.equal(s1.ok, true); assert.equal(s1.fast, false); sid = s1.id;    // مفيش مفتاح GitHub = بيستنى لفّة البيت
+  const p = await run('/api/run/plan?sites=amazon,noon,jumia,btech,carrefour');
+  assert.deepEqual(p.jobs.filter(j => j.cat === 'want'), [{ cat: 'want', q: 'غسالة توشيبا 8 كيلو', s: sid }]);
+  const W = (pid, site, title, price, extra = {}) => O(pid, site, title, price, { cat: 'want', q: 'غسالة توشيبا 8 كيلو', ...extra });
+  const n0 = got.length;
+  await report(at(11, 13), [
+    W('amazon:BW1', 'amazon', 'غسالة توشيبا 8 كيلو فوق اتوماتيك TW-BK90S2', 18000, { prime: true }),
+    W('noon:NW1', 'noon', 'توشيبا غسالة 8 كيلو TW-BK90S2 فضي', 17000, { trusted: true }),
+    W('amazon:BWX', 'amazon', 'خرطوم غسالة 2 متر', 200),
+  ], { jobs: [{ cat: 'want', q: 'غسالة توشيبا 8 كيلو', s: sid }] });
+  const x = (await app('/api/app')).searches.find(y => y.id === sid);
+  assert.equal(x.st, 'done');
+  assert.deepEqual(x.res.map(r => [r.pid, r.p]), [['noon:NW1', 17000], ['amazon:BW1', 18000]]);   // الخرطوم مش اللي بتدوّر عليه
+  assert.equal(x.res[1].pr, 1); assert.equal(x.res[1].lv.lv, 'high'); assert.equal(x.res[1].lv.why, 'أرخص في نون بـ 1,000 ج');
+  const m = got.slice(n0).find(y => y.title.startsWith('🔎'));
+  assert.equal(m.title, '🔎 لقينا «غسالة توشيبا 8 كيلو» في 2 مواقع');
+  assert.match(m.body, /^أرخص واحد: 17,000 ج في نون\n/);
+  assert.ok(m.url.endsWith('/?k=' + APP_KEY + '#search=' + sid));
+  assert.equal((await app('/api/search?now=' + at(11, 13, 30), { q: 'غسالة  توشيبا 8 كيلو' })).cached, true);   // نفس الكلمة من أقل من ساعة
+  assert.equal((await app('/api/app', null, GUEST_KEY)).searches, null);                     // الضيف مبيشوفش اللي بتدوّر عليه
+});
+
+await step('🔎 بمفتاح GitHub: البحث بيبدأ لفّة سريعة على طول (مرة كل 5 دقايق بالكتير)، والنسخة الاحتياطية من غير المفتاح', async () => {
+  await app('/api/alarm', { token: GOOD_TOKEN });
+  const s2 = await app('/api/search', { q: 'تكييف شارب 1.5 حصان' });
+  assert.equal(s2.fast, true); assert.deepEqual(dispatches.at(-1), { ref: 'main', inputs: { search: '1' } });
+  assert.equal((await app('/api/search', { q: 'تكييف كاريير' })).fast, false);
+  // النسخة الاحتياطية: كمبيوتر البيت بس، وكل التخزين ما عدا مفتاح GitHub
+  assert.equal((await fetch(BASE + '/api/run/backup?k=' + APP_KEY)).status, 401);
+  const bk = await run('/api/run/backup');
+  assert.equal(bk.v, 1); assert.ok(bk.kv.settings && bk.kv.snap && bk.kv.search); assert.equal(bk.kv.gh, undefined);
+  assert.ok(bk.hist.audio.p['amazon:BPR1']);
+  assert.ok(!JSON.stringify(bk).includes(GOOD_TOKEN));
+  assert.equal((await run('/api/run/restore', bk)).ok, false);                            // من غير confirm=1 مفيش استرجاع
+  const rs = await run('/api/run/restore?confirm=1', bk);
+  assert.equal(rs.ok, true); assert.ok(rs.rows > 5);
+  assert.equal((await app('/api/app')).alarm.on, true);                                   // المفتاح فضل زي ما هو
+  for (const q of ['تكييف شارب 1.5 حصان', 'تكييف كاريير']) { const x = (await app('/api/app')).searches.find(y => y.q === q); await app('/api/search/delete', { id: x.id }); }
+  await app('/api/alarm/delete', {});
+});
+
+let mw;
+await step('👁 تابعه في كل المواقع: بكود الموديل، والجراب اللي عليه نفس الكود مبيتحسبش', async () => {
+  const w = await app('/api/watch', { pid: 'amazon:BPR1', target: 2800 });
+  assert.equal(w.ok, true); mw = w.watch.find(x => x.m);
+  assert.equal(mw.q, 'WH-CH720N'); assert.equal(mw.price, 3000);
+  const p = await run('/api/run/plan?sites=amazon,noon,jumia,btech,carrefour');
+  assert.ok(p.jobs.some(j => j.cat === 'want' && j.q === 'WH-CH720N'));
+  const n0 = got.length;
+  await report(at(12, 12), [
+    O('noon:NPR2', 'noon', 'سوني سماعة رأس WH-CH720N بلوتوث', 2700, { cat: 'want', q: 'WH-CH720N', trusted: true }),
+    O('noon:NCS2', 'noon', 'جراب لسماعة سوني WH-CH720N', 90, { cat: 'want', q: 'WH-CH720N' }),
+  ], { jobs: [{ cat: 'want', q: 'WH-CH720N' }] });
+  const x = (await app('/api/app')).watch.find(y => y.id === mw.id);
+  assert.deepEqual([x.price, x.site, x.n], [2700, 'noon', 1]);
+  assert.ok(got.slice(n0).some(m => m.title === '👁 لقينا «WH-CH720N» بالسعر اللي عاوزه'));
+  assert.equal((await app('/api/watch', { pid: 'nothing', target: 5 })).ok, false);
+});
+
+await step('💰 اشتريته: عدّاد «وفّرت كام»', async () => {
+  await report(at(12, 13), [A1('amazon:BPR1', 'amazon', 'Sony WH-CH720N Wireless Noise Cancelling Headphones', 3000, { prime: true }), A1('noon:NPR1', 'noon', 'سماعة سوني WH-CH720N لاسلكية', 3500)]);
+  assert.equal((await app('/api/bought', { pid: 'amazon:BPR1' }, GUEST_KEY)).status, 403);
+  const b = await app('/api/bought', { pid: 'amazon:BPR1' });
+  assert.equal(b.ok, true); assert.equal(b.saved, 500);                 // أرخص من نون بـ 500 (لسه مفيش تاريخ)
+  assert.equal((await app('/api/bought', { pid: 'amazon:BPR1' })).dup, true);
+  assert.equal((await app('/api/bought', { pid: 'noon:NW1' })).saved, 0);   // من نتيجة البحث: مفيش سعر عادي نقارن بيه
+  const B = (await app('/api/app')).bought;
+  assert.deepEqual([B.total, B.n, B.week], [500, 2, 500]);
+  const d = await app('/api/bought/delete', { id: B.list[0].id });
+  assert.equal(d.bought.n, 1);
+});
+
+await step('📅 ملخص الجمعة: مرة واحدة الساعة 10 أو بعدها', async () => {
+  const s = (await app('/api/app')).settings; s.notify.weekly = true; s.notify.digest = false; await app('/api/settings', s);
+  let n0 = got.length;
+  await report(at(13, 12), []);                                          // الخميس
+  await report(at(14, 9, 30), []);                                       // الجمعة بس قبل 10
+  assert.equal(got.slice(n0).filter(m => m.title.startsWith('📅')).length, 0);
+  await report(at(14, 10, 30), []);
+  const w = got.slice(n0).filter(m => m.title.startsWith('📅'));
+  assert.equal(w.length, 1); assert.equal(w[0].title, '📅 ملخص الأسبوع');
+  assert.match(w[0].body, /💰 وفّرت 500 ج الأسبوع ده/); assert.match(w[0].body, /👁 WH-CH720N نزل من 3,000 لـ 2,700 ج/); assert.match(w[0].body, /🏆 Sony WH-CH720N/);
+  n0 = got.length;
+  await report(at(14, 12), []);
+  assert.equal(got.slice(n0).filter(m => m.title.startsWith('📅')).length, 0);
+  assert.ok((await app('/api/app')).week.some(t => t.pid === 'amazon:BPR1'));
+  await app('/api/watch/delete', { id: mw.id });
+});
+
+await step('الأقسام بذوقك: القسم اللي بتطنّشه بيتلف أقل (ونفس عدد الصفحات في اللفّة)', async () => {
+  await report(at(14, 12, 30), phones, phoneJobs);
+  for (const pid of ['noon:NA55', 'noon:NA35', 'noon:NA25']) await app('/api/taste', { pid, act: 'hide' });
+  assert.equal((await app('/api/app')).taste.adj.phones, -1);
+  const n = {};
+  for (let i = 0; i < 26; i++) { const p = await run('/api/run/plan?sites=amazon,noon'); assert.equal(p.jobs.filter(j => j.cat !== 'want').length, 4); for (const j of p.jobs) n[j.cat] = (n[j.cat] || 0) + 1; }
+  const others = Object.entries(n).filter(([c]) => c !== 'phones' && c !== 'want').map(([, v]) => v);
+  assert.ok(n.phones < Math.min(...others), JSON.stringify(n));
+  await app('/api/taste', { act: 'reset' });
 });
 
 console.log('\nكل التجارب نجحت ✔');

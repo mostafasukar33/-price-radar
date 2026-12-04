@@ -56,13 +56,14 @@ function clean(site, cat, q, p) {
     ...(p.prime ? { prime: true } : {}),
   };
   if (site === 'noon') o.trusted = p.express ? true : null;
+  else if (site === 'amazon' && p.prime) o.trusted = true;   // Prime: أمازون بيشحنه ويضمن الرجوع (أعلى ثقة عند صاحب الأداة)
   else if (p.trusted != null) o.trusted = p.trusted;   // جوميا إكسبريس/المتجر الرسمي، وبي تك وكارفور لما البايع هو نفسه
   return o;
 }
 
 const plan = DRY
   ? { jobs: [{ cat: 'audio', q: process.env.PROBE_QUERY || 'سماعات سوني' }], sites: (process.env.PROBE_SITES || 'amazon,noon').split(','), watch: [], summaries: {}, minDisc: 15 }
-  : await api('/api/run/plan?sites=' + Object.keys(SITES).join(',') + (process.env.GITHUB_EVENT_NAME && process.env.GITHUB_EVENT_NAME !== 'schedule' ? '&force=1' : ''));   // بإيدك = تلف على طول
+  : await api('/api/run/plan?sites=' + Object.keys(SITES).join(',') + (process.env.SEARCH === '1' ? '&search=1' : '') + (process.env.GITHUB_EVENT_NAME && process.env.GITHUB_EVENT_NAME !== 'schedule' ? '&force=1' : ''));   // بإيدك = تلف على طول، و«دوّر دلوقتي» = البحث بس
 if (plan.skip) { console.log('مفيش لفّة من هنا: ' + plan.reason); process.exit(0); }
 console.log(`الخطة: ${plan.jobs.map(j => j.cat + ' «' + j.q + '»').join('، ')} — المواقع: ${plan.sites.join('، ')} — بتابع ${plan.watch.length}`);
 
@@ -120,7 +121,8 @@ if (status.amazon?.ok && !tired('amazon')) {
   const d = (plan.minDisc || 15) / 100;
   // المنتج اللي أرخص من نفس الموديل في موقع تاني في نفس اللفّة له الأولوية: ده عرض حقيقي بس محتاج نعرف البايع
   const others = obs.filter(o => o.site !== 'amazon' && o.price).map(o => ({ o, m: extractModel(o.title) })).filter(x => x.m.codes.length || x.m.k);
-  const cand = obs.filter(o => o.site === 'amazon').map(o => {
+  // Prime متأكدين منه من صفحة البحث، فمش محتاج صفحة المنتج
+  const cand = obs.filter(o => o.site === 'amazon' && !o.prime).map(o => {
     const S = plan.summaries?.[o.pid];
     const histDrop = S && S.n >= 3 ? (S.avg - o.price) / S.avg : 0;
     const shown = o.was ? (o.was - o.price) / o.was : 0;
@@ -162,7 +164,7 @@ for (const w of plan.watch.slice(0, MAX_WATCH)) {
 
 await browser.close();
 for (const [k, v] of Object.entries(status)) if (v.watchOnly) delete status[k];   // موقع اتطلب منه منتجات بتتابعها بس: حالته متتغيرش
-const report = { startedAt: started, finishedAt: Date.now(), jobs: plan.jobs, status, obs, watch };
+const report = { startedAt: started, finishedAt: Date.now(), jobs: plan.jobs, status, obs, watch, ...(plan.search ? { search: true } : {}) };
 console.log(`خلصت في ${Math.round((Date.now() - started) / 1000)} ثانية: ${obs.length} منتج — ` + Object.entries(status).map(([k, v]) => `${k}: ${v.ok ? 'اتقرى' : 'مقفول'} (${v.pages} صفحة، ${v.items} منتج${v.missed ? `، ${v.missed} صفحة مقريتش` : ''}${v.reason ? '، ' + v.reason : ''})`).join(' | '));
 for (const [k, v] of Object.entries(status)) console.log(`::notice title=${k}::${v.ok ? 'اتقرى' : 'مقفول'} — ${v.pages} صفحة، ${v.items} منتج${v.missed ? ` — ${v.missed} صفحة مقريتش` : ''}${v.reason ? ' — ' + v.reason : ''}`);
 if (DRY) {

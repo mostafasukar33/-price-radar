@@ -1,7 +1,7 @@
 // اختبارات الحكم على العرض بأرقام محسوبة باليد. التشغيل: node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judge, computeSummary, extractModel, sameModel, bannedWord, defaultSettings, cairoDay, unitInfo, scoreOf, matchesQuery } from '../shared/judge.js';
+import { judge, computeSummary, extractModel, sameModel, bannedWord, defaultSettings, cairoDay, unitInfo, scoreOf, matchesQuery, peerWorth, priceLevel, accessoryLike } from '../shared/judge.js';
 
 const T = 20000;                       // رقم اليوم "النهارده"
 const set = defaultSettings();         // أقل خصم حقيقي 15%، أقل تقييم ⭐4
@@ -197,4 +197,46 @@ test('اليوم بتوقيت القاهرة', () => {
   // 22:30 UTC يوم 2 ديسمبر = 00:30 يوم 3 ديسمبر في القاهرة
   assert.equal(cairoDay(Date.UTC(2026, 11, 2, 22, 30)), Date.UTC(2026, 11, 3) / 864e5);
   assert.equal(cairoDay(Date.UTC(2026, 11, 2, 21, 30)), Date.UTC(2026, 11, 2) / 864e5);
+});
+
+test('الفرق بين المواقع لازم يستاهل: 3% (ومش أقل من 15 ج)، و250 ج كفاية في الغالي', () => {
+  assert.equal(peerWorth(2995, 2999), false);          // 4 جنيه
+  assert.equal(peerWorth(970, 1000), true);            // 3% بالظبط
+  assert.equal(peerWorth(975, 1000), false);
+  assert.equal(peerWorth(240, 260), true);             // 20 جنيه (3% = 7.8 بس أقل حاجة 15)
+  assert.equal(peerWorth(250, 260), false);
+  assert.equal(peerWorth(25750, 26000), true);         // 250 جنيه في حاجة بـ 26 ألف
+  assert.equal(run({ price: 2995, trusted: true }, [], [{ site: 'noon', price: 2999 }]).verdict, 'none');
+  assert.ok(!run({ price: 2995 }, [], [{ site: 'noon', price: 2999 }]).why.some(w => w.includes('أرخص من')));
+});
+
+test('Prime: موثوق وأعلى من أي بايع موثوق في الدرجة، وبيعدّي «بايع موثوق بس»', () => {
+  const J = run({ price: 900, prime: true }, [], [{ site: 'noon', price: 1000 }]);
+  assert.equal(J.verdict, 'hot');
+  assert.ok(J.why.includes('✔ Prime: أمازون بيشحنه ويضمن الرجوع ⭐4.6'));
+  assert.equal(scoreOf({ prime: true }) - scoreOf({ trusted: true }), 0.5);
+  assert.equal(run({ price: 900, prime: true }, [], [{ site: 'noon', price: 1000 }], { ...set, trustedOnly: true }).verdict, 'hot');
+});
+
+test('الإكسسوار مش نفس الجهاز حتى لو نفس كود الموديل', () => {
+  const tv = extractModel('LG 55NU850B6LA Smart TV'), remote = extractModel('جهاز تحكم عن بعد بديل لتلفزيون ال جي 55NU850B6LA');
+  assert.equal(remote.a, 1); assert.equal(sameModel(tv, remote), false);
+  assert.equal(accessoryLike('LG تلفزيون إل جي نانو مع جهاز تحكم عن بعد سحري 55NU850B6LA'), false);
+  assert.equal(accessoryLike('ايفون 15 برو بدون شاحن 256 جيجا'), false);
+  assert.equal(accessoryLike('Spigen case for Samsung Galaxy S24 Ultra'), true);
+  assert.equal(sameModel(extractModel('جراب لسماعة سوني WH-CH720N'), extractModel('Sony WH-CH720N Headphones')), false);
+});
+
+test('رخيص / عادي / غالي', () => {
+  const S = { n: 10, min: 1000, max: 1200, avg: 1100 };
+  assert.equal(priceLevel(990, S, null).lv, 'low');                  // أقل سعر شفناه
+  assert.equal(priceLevel(1040, S, null).lv, 'low');                 // أقل من العادي بـ 5%
+  assert.equal(priceLevel(1100, S, null).lv, 'mid');
+  assert.equal(priceLevel(1100, S, null).why, 'سعره العادي حوالي 1,100 ج، ونزل لـ 1,000 ج قبل كده');
+  assert.equal(priceLevel(1160, S, null).lv, 'high');
+  assert.deepEqual(priceLevel(1100, S, { site: 'noon', price: 1000 }), { lv: 'high', why: 'أرخص في نون بـ 100 ج', lo: 1000, hi: 1200, avg: 1100 });
+  assert.equal(priceLevel(900, null, { site: 'noon', price: 1000 }).lv, 'low');
+  assert.equal(priceLevel(995, null, { site: 'noon', price: 1000 }).lv, 'mid');
+  assert.equal(priceLevel(1000, null, null), null);
+  assert.equal(priceLevel(1000, { n: 5, min: 1000, max: 1000, avg: 1000 }, null).lv, 'mid');   // سعر ثابت = عادي مش رخيص
 });

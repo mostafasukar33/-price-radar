@@ -28,7 +28,7 @@ const ids = w2.watch.map(w => w.id);
 await app('/api/watch', { q: 'جالاكسي A55', target: 17000 });
 const s = await fetch(BASE + '/api/app?k=' + KEY).then(r => r.json()); s.settings.want = ['بلايستيشن 5', 'ايربودز']; await app('/api/settings', s.settings);
 const final = [
-  { ...hist[0][0], price: 12000, was: 18000, trusted: true },
+  { ...hist[0][0], price: 12000, was: 18000, trusted: true, prime: true },
   P('noon', 'N0XM5AAAA1', 'audio', 'سماعة سوني WH-1000XM5 لاسلكية', { price: 14500 }),
   { ...hist[1][0], price: 15199, was: 19999, trusted: true },
   P('noon', 'N0HD9252A1', 'kitchen', 'قلاية هوائية فيليبس HD9252 سعة 4.1 لتر، 1400 وات', { price: 3299, was: 4199, trusted: true, rating: 4.7, count: 520 }),
@@ -53,3 +53,17 @@ const final = [
 const r = await post('/api/run/report', { now, startedAt: now - 95e3, finishedAt: now, jobs: [{ cat: 'audio', q: 'سماعات سوني' }, { cat: 'kitchen', q: 'قلاية هوائية' }, { cat: 'phones', q: 'موبايل سامسونج جالاكسي' }, { cat: 'grocery', q: 'زيت طعام' }, { cat: 'want', q: 'جالاكسي A55' }], status: { amazon: { ok: true, pages: 2, items: 58 }, noon: { ok: true, pages: 2, items: 41 } }, obs: final,
   watch: [{ id: ids[0], ok: true, price: 40999, title: 'ابل ايفون 15 (128 جيجا) - أسود', image: 'https://img.example/phones.png' }, { id: ids[1], ok: true, price: 23899, title: 'سوني بلايستيشن 5 سليم - نسخة الديسك', image: 'https://img.example/gaming.png' }] });
 console.log(JSON.stringify(r));
+// 🔎 دوّر على حاجة: واحدة جاهزة وواحدة لسه بندوّر عليها، و«اشتريته»، و«تابعه في كل المواقع»
+const sr = await app('/api/search', { q: 'غسالة توشيبا 8 كيلو' });
+const W = (site, id, title, price, extra = {}) => P(site, id, 'want', title, { q: 'غسالة توشيبا 8 كيلو', price, image: 'https://img.example/appliances.png', ...extra });
+await post('/api/run/report', { now: now + 60e3, startedAt: now, finishedAt: now + 60e3, jobs: [{ cat: 'want', q: 'غسالة توشيبا 8 كيلو', s: sr.id }], status: { amazon: { ok: true, pages: 1, items: 3 }, noon: { ok: true, pages: 1, items: 2 }, jumia: { ok: true, pages: 1, items: 2 } }, obs: [
+  W('noon', 'N0TW1', 'توشيبا غسالة ملابس فوق اتوماتيك 8 كيلو TW-BK90S2 فضي', 16999, { trusted: true }),
+  W('amazon', 'B0TW1', 'غسالة توشيبا 8 كيلو تحميل علوي اتوماتيك TW-BK90S2، فضي', 17450, { prime: true, trusted: true, rating: 4.6 }),
+  W('jumia', 'J0TW1', 'Toshiba غسالة 8 كيلو TW-BK90S2 فضي', 18200),
+  W('amazon', 'B0TW2', 'غسالة توشيبا فول اتوماتيك 8 كيلو تحميل أمامي TW-BL90A2EG أبيض', 21999, { prime: true, trusted: true, rating: 4.4 }),
+  W('noon', 'N0TW3', 'توشيبا غسالة 8 كيلو فوق اتوماتيك AW-DUJ900', 15499, { inStock: false }),
+] });
+await app('/api/search', { q: 'تكييف شارب 1.5 حصان' });
+await app('/api/bought', { pid: 'amazon:B0XM5AAAA1' });
+await app('/api/bought', { pid: 'noon:N0HD9252A1' });
+await app('/api/watch', { pid: 'noon:N0RW4AAAA1', target: 2600 });

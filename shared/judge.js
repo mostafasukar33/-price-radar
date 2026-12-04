@@ -51,6 +51,8 @@ export function extractModel(title) {
     if (gb >= 16 && (storage == null || gb > storage)) storage = gb;
   }
   const out = { codes, storage, cpu };
+  // إكسسوار (ريموت، جراب، «بديل لـ»...) عمره ما يبقى نفس الجهاز حتى لو كاتب نفس كود الموديل
+  if (accessoryLike(title)) out.a = 1;
   // الموبايلات أغلبها مكتوب من غير كود موديل («سامسونج جالاكسي A55 256 جيجا»): بنطلّع اسمها (phoneKey)
   const pk = phoneKey(title, storage);
   if (pk) { out.k = pk.k; if (pk.r) out.r = pk.r; }
@@ -61,6 +63,7 @@ export function extractModel(title) {
 // بترجع 'code' أو 'name' (مطابقة بالاسم: الـ Worker بيرفضها لو السعرين بعاد عن بعض أوي) أو false
 export function sameModel(a, b) {
   if (!a || !b) return false;
+  if (!!a.a !== !!b.a) return false;
   if (a.codes?.length && b.codes?.length && (a.storage ?? null) === (b.storage ?? null)
     && !(a.cpu?.length && b.cpu?.length && !a.cpu.some(c => b.cpu.includes(c)))
     && a.codes.some(c => b.codes.includes(c))) return 'code';
@@ -112,6 +115,38 @@ export function matchesQuery(title, q) {
   return words.every(w => /^\d/.test(w) || w.length < 3 ? T.includes(' ' + w + ' ') : T.includes(w));
 }
 export const isAccessory = title => ACCESSORY.test(normName(title));
+// إكسسوار «بجد»: اسمه بيبدأ بكلمة إكسسوار (ريموت/جراب/شاحن...) أو فيه «بديل لـ»/«متوافق مع».
+// أضيق من isAccessory علشان «تلفزيون ... مع ريموت» أو «موبايل ... مع شاحن» يفضلوا أجهزة
+const ACC_LEAD = new RegExp('^(?:(?!(?:with|without|مع|بـ|و|بدون|غير|plus) )[^ ]+ ){0,4}(?:' + ['جراب', 'كفر', 'اسكرينه', 'سكرينه', 'واقي', 'لاصق', 'لاصقه', 'شاحن', 'كابل', 'كيبل', 'وصله', 'حامل', 'ستاند', 'قاعده', 'ريموت', 'جهاز تحكم', 'وحده تحكم', 'تحكم عن بعد', 'شنطه', 'حقيبه', 'غطاء', 'فلتر', 'بطاريه', 'قطع غيار', 'سير', 'استيك', 'حزام',
+  'case', 'cover', 'protector', 'screen protector', 'tempered', 'charger', 'cable', 'holder', 'stand', 'mount', 'bracket', 'remote', 'replacement', 'bag', 'sleeve', 'filter', 'battery', 'strap', 'band for', 'skin'].join('|') + ')(?: |$)');
+const ACC_ANY = /(?:^| )(?:بديل|متوافق مع|يتوافق مع|متوافقه مع|replacement|compatible|for use with|spare)(?: |$)/;
+export const accessoryLike = title => { const t = normName(title); return ACC_LEAD.test(t) || ACC_ANY.test(t); };
+
+// ---------- الفرق بين المواقع «يستاهل» ولا لأ ----------
+// أرخص بـ 4 جنيه مش عرض. لازم الفرق يبقى 3% على الأقل (ومش أقل من 15 جنيه)، وفي الحاجات الغالية 250 جنيه كفاية
+export const peerWorth = (price, other) => other > price && other - price >= Math.max(15, Math.min(250, other * 0.03));
+
+// ---------- رخيص / عادي / غالي ----------
+// سعره دلوقتي قصاد سعره في آخر 30 يوم، وقصاد نفس المنتج في المواقع التانية (زي جوجل). بيرجع null لو مفيش حاجة نقارن بيها
+// other: {site, price} أرخص موقع تاني لنفس المنتج
+export function priceLevel(price, S, other) {
+  const hasH = !!(S && S.n >= 3), op = other && other.price > 0 ? other.price : null;
+  if (!hasH && !op) return null;
+  const cheaperElsewhere = op && op < price && peerWorth(op, price);
+  let lv, why;
+  if (cheaperElsewhere) { lv = 'high'; why = `أرخص في ${SITE_NAMES[other.site] || 'موقع تاني'} بـ ${fmt(price - op)} ج`; }
+  else if (hasH) {
+    const flat = S.max <= S.min * 1.02;
+    if (price < S.min) { lv = 'low'; why = 'أقل سعر شفناه من أول ما بدأنا نتابعه'; }
+    else if (price <= S.avg * 0.95) { lv = 'low'; why = `أقل من سعره العادي (${fmt(S.avg)} ج) بـ ${pct((S.avg - price) / S.avg)}%`; }
+    else if (price <= S.min && !flat) { lv = 'low'; why = 'على أقل سعر شفناه'; }
+    else if (price >= S.avg * 1.05) { lv = 'high'; why = `أغلى من سعره العادي (${fmt(S.avg)} ج) بـ ${pct((price - S.avg) / S.avg)}%`; }
+    else { lv = 'mid'; why = S.min < price ? `سعره العادي حوالي ${fmt(S.avg)} ج، ونزل لـ ${fmt(S.min)} ج قبل كده` : `ده سعره العادي (${fmt(S.avg)} ج تقريباً)`; }
+  } else if (op && peerWorth(price, op)) { lv = 'low'; why = `أرخص من ${SITE_NAMES[other.site] || 'موقع تاني'} بـ ${fmt(op - price)} ج`; }
+  else { lv = 'mid'; why = `نفس سعره تقريباً في ${SITE_NAMES[other.site] || 'موقع تاني'}`; }
+  const vals = [price, ...(hasH ? [S.min, S.max] : []), ...(op ? [op] : [])];
+  return { lv, why, lo: Math.min(...vals), hi: Math.max(...vals), avg: hasH ? S.avg : null };
+}
 
 // ---------- سعر الكيلو واللتر والحتة ----------
 // «زيت 1.6 لتر» ← لتر، «نسكافيه 200 جم × 2» ← 0.4 كيلو، «بامبرز 64 حفاضة» ← حتة. بترجع {k: 'kg'|'l'|'pc', q} أو null
@@ -146,12 +181,13 @@ export const UNIT_AR = { kg: 'الكيلو', l: 'اللتر', pc: 'الحتة' }
 // ---------- الدرجة من 10 ----------
 // الخصم الحقيقي مقارنة بسعره (لحد 5 درجات)، أرخص سعر في الشهر (+1)، أرخص من نفس المنتج في موقع تاني (لحد 3)، البايع والتقييم،
 // وبنخصم لو الموقع كاتب خصم مبالغ فيه. منتج جديد علينا من غير مقارنة: الخصم اللي الموقع كاتبه بيتحسب بس بربع وزنه.
-export function scoreOf({ hasHistory, realDisc, lowest, peerGap, shownDisc, trusted, rating, count, inflated }) {
+export function scoreOf({ hasHistory, realDisc, lowest, peerGap, shownDisc, trusted, prime, rating, count, inflated }) {
   let sc = 1;
   if (hasHistory) { sc += Math.min(5, (realDisc || 0) * 100 / 6); if (lowest) sc += 1; }
   if (peerGap > 0) sc += 0.5 + Math.min(2.5, peerGap * 100 / 6);
   if (!hasHistory && !(peerGap > 0)) sc += Math.min(1.5, (shownDisc || 0) * 100 / 20);
-  if (trusted === true) sc += 1; else if (trusted === false) sc -= 1;
+  // Prime (أمازون بيشحنه ويضمن الرجوع) أعلى ثقة عند صاحب الأداة
+  if (prime) sc += 1.5; else if (trusted === true) sc += 1; else if (trusted === false) sc -= 1;
   if (rating >= 4.5 && (count || 0) >= 50) sc += 0.5; else if (rating && rating < 4) sc -= 0.5;
   if (inflated) sc -= 1;
   return Math.max(1, Math.min(10, Math.round(sc * 2) / 2));
@@ -195,7 +231,7 @@ export function defaultSettings() {
     cats: Object.fromEntries(CATEGORIES.map(([k]) => [k, { on: true, min: null, max: null }])),
     minDisc: 15, minRating: 4, trustedOnly: false,
     want: [], ban: ['جراب', 'اسكرينة', 'كابل', 'مستعمل'],
-    notify: { hotOnly: true, quiet: true, watch: true, digest: true, alerts: true },
+    notify: { hotOnly: true, quiet: true, watch: true, digest: true, alerts: true, weekly: true },
   };
 }
 export function mergeSettings(s) {
@@ -238,6 +274,7 @@ const pct = x => Math.round(x * 100);
 // S: ملخص 30 يوم (أو null)، h: تاريخ الأسعار اليومي، peers: نفس الموديل في مواقع تانية [{site, price, trusted}]
 // بيرجع {verdict: 'hot' | 'good' | 'ignored' | 'none', why: [...], reason, collecting, realDisc, shownDisc}
 export function judge(obs, S, h, peers, settings, today, catCfg) {
+  if (obs.prime) obs = { ...obs, trusted: true };   // Prime = موثوق (وأكتر)
   const d = (settings.minDisc || 15) / 100;
   const price = obs.price;
   const shownDisc = obs.was && obs.was > price ? (obs.was - price) / obs.was : 0;
@@ -258,9 +295,10 @@ export function judge(obs, S, h, peers, settings, today, catCfg) {
   const others = (peers || []).filter(p => p.site !== obs.site && p.price > 0);
   let cheapestOther = null;
   for (const p of others) if (!cheapestOther || p.price < cheapestOther.price) cheapestOther = p;
-  if (cheapestOther) {
+  const worth = !!cheapestOther && peerWorth(price, cheapestOther.price);
+  if (worth) {
     if (obs.trusted === true && price <= cheapestOther.price * 0.9) hot = true;
-    else if (price < cheapestOther.price && !hot) good = true;
+    else if (!hot) good = true;
   }
   if (hot) good = false;
 
@@ -273,15 +311,17 @@ export function judge(obs, S, h, peers, settings, today, catCfg) {
     }
     if (realDisc >= 0.01) why.push(`✔ أقل من ${S.pre != null ? 'السعر اللي كان قبل ما يعلى' : 'متوسط الشهر'} (${fmt(ref)} ج) بـ ${pct(realDisc)}%`);
   }
-  if (cheapestOther && price < cheapestOther.price) why.push(`✔ أرخص من ${SITE_NAMES[cheapestOther.site]} بـ ${fmt(cheapestOther.price - price)} ج`);
-  if (obs.trusted === true) why.push(`✔ بايع موثوق (${TRUSTED_LABEL[obs.site]})${obs.rating ? ' ⭐' + obs.rating : ''}`);
+  if (worth) why.push(`✔ أرخص من ${SITE_NAMES[cheapestOther.site]} بـ ${fmt(cheapestOther.price - price)} ج`);
+  if (obs.prime) why.push(`✔ Prime: أمازون بيشحنه ويضمن الرجوع${obs.rating ? ' ⭐' + obs.rating : ''}`);
+  else if (obs.trusted === true) why.push(`✔ بايع موثوق (${TRUSTED_LABEL[obs.site]})${obs.rating ? ' ⭐' + obs.rating : ''}`);
   else if (obs.rating) why.push(`⭐ ${obs.rating}${obs.count ? ` (${fmt(obs.count)} تقييم)` : ''}`);
   if (inflated && shownDisc > 0) why.push(`⚠ الخصم اللي الموقع كاتبه (${pct(shownDisc)}%) مبالغ فيه والحقيقي ${pct(realDisc)}%`);
   if (!hasHistory) why.push('📊 لسه بنجمع سعره');
 
   const looksLikeOffer = hot || good || shownDisc >= d;
-  const score = scoreOf({ hasHistory, realDisc, lowest: hasHistory && price < S.min, peerGap: cheapestOther && price < cheapestOther.price ? (cheapestOther.price - price) / cheapestOther.price : 0, shownDisc, trusted: obs.trusted, rating: obs.rating, count: obs.count, inflated });
-  const base = { why, realDisc, shownDisc, collecting: !hasHistory, ref, score };
+  const score = scoreOf({ hasHistory, realDisc, lowest: hasHistory && price < S.min, peerGap: worth ? (cheapestOther.price - price) / cheapestOther.price : 0, shownDisc, trusted: obs.trusted, prime: !!obs.prime, rating: obs.rating, count: obs.count, inflated });
+  const level = priceLevel(price, hasHistory ? S : null, cheapestOther);
+  const base = { why, realDisc, shownDisc, collecting: !hasHistory, ref, score, level };
   if (!looksLikeOffer) return { ...base, verdict: 'none' };
 
   // الفلاتر (اللي يقع فيها بيتطنّش ويتسجل السبب)
@@ -293,7 +333,7 @@ export function judge(obs, S, h, peers, settings, today, catCfg) {
     if (catCfg.min != null && price < catCfg.min) return ignore(`أرخص من أقل سعر حاطه للقسم (${fmt(catCfg.min)} ج)`);
     if (catCfg.max != null && price > catCfg.max) return ignore(`أغلى من أعلى سعر حاطه للقسم (${fmt(catCfg.max)} ج)`);
   }
-  if (settings.trustedOnly && obs.trusted !== true) return ignore(obs.trusted === false ? 'البايع مش موثوق' : 'معرفناش البايع مين (والإعداد «بايع موثوق بس» شغال)');
+  if (settings.trustedOnly && obs.trusted !== true && !obs.prime) return ignore(obs.trusted === false ? 'البايع مش موثوق' : 'معرفناش البايع مين (والإعداد «بايع موثوق بس» شغال)');
   if (obs.rating != null && obs.rating < settings.minRating) return ignore(`التقييم ⭐${obs.rating} أقل من ⭐${settings.minRating}`);
 
   if (hot) return { ...base, verdict: 'hot' };

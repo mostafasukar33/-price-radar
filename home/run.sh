@@ -30,5 +30,15 @@ LOG="$DIR/log.txt"
     fi
   fi
   cd "$DIR/app/scraper" && timeout 20m node scan.js
+  # نسخة احتياطية من تاريخ الأسعار مرة في اليوم على الكمبيوتر (آخر 14 يوم). الرجوع: bash ~/price-radar/app/home/restore.sh <الملف>
+  if [ "$(cat "$DIR/.backup" 2>/dev/null)" != "$(date +%F)" ]; then
+    mkdir -p "$DIR/backup"; B="$DIR/backup/radar-$(date +%F).json"
+    if curl -fsS -m 60 -H "Authorization: Secret $RUN_SECRET" "$WORKER/api/run/backup" -o "$B.tmp" && head -c 20 "$B.tmp" | grep -q '"v":1'; then
+      mv "$B.tmp" "$B" && gzip -f "$B" && date +%F > "$DIR/.backup" && echo "نسخة احتياطية: $(du -h "$B.gz" | cut -f1)"
+      ls -1t "$DIR"/backup/radar-*.json.gz | tail -n +15 | xargs -r rm -f
+    else
+      rm -f "$B.tmp"; echo "النسخة الاحتياطية فشلت (هنحاول اللفّة الجاية)"
+    fi
+  fi
 } >> "$LOG" 2>&1
 tail -n 2000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
