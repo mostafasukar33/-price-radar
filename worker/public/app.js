@@ -10,6 +10,14 @@ const safeImg = u => { try { const x = new URL(u); return x.protocol === 'https:
 let D = null, S = null, tab = 'deals', pushState = 'unknown';
 // الموقع المختار في العروض (الكل أو موقع واحد)، والأداة بتفتكره
 let siteSel = (() => { try { return localStorage.getItem('site') || 'all'; } catch (e) { return 'all'; } })();
+// الترتيب (الأحسن بالدرجة / أكبر خصم / الأرخص)، والأداة بتفتكره
+let sortBy = (() => { try { return localStorage.getItem('sort') || 'score'; } catch (e) { return 'score'; } })();
+// الضيف مبيغيّرش حاجة في السيرفر: اللي بيطنّشه بيتحفظ على موبايله بس
+const localHid = (() => { try { return JSON.parse(localStorage.getItem('hid') || '{}'); } catch (e) { return {}; } })();
+const saveLocalHid = () => { try { localStorage.setItem('hid', JSON.stringify(localHid)); } catch (e) {} };
+const UNIT_AR = { kg: 'الكيلو', l: 'اللتر', pc: 'الحتة' };
+const CAT_AR = { phones: 'الموبايلات', laptops: 'اللابتوبات', audio: 'السماعات والساعات', kitchen: 'أجهزة المطبخ', grocery: 'السوبر ماركت', appliances: 'الأجهزة الكبيرة', tv: 'التلفزيونات', beauty: 'العناية والتجميل', fashion: 'الملابس', gaming: 'الألعاب', home: 'البيت', kids: 'الأطفال', sports: 'الرياضة', want: 'كلماتك' };
+const NEWS_V = 1;   // لما يزيد: كارت «الجديد» بيظهر مرة لكل موبايل
 
 function ago(ts) {
   const m = Math.max(0, Math.round((Date.now() - ts) / 60000));
@@ -55,7 +63,9 @@ async function load() {
   const j = await api('/api/app');
   if (!j.ok) { $('#view').innerHTML = `<div class="empty"><div class="big">⚠️</div><p>${esc(j.error || 'حصلت مشكلة، جرّب تاني')}</p></div>`; return; }
   D = j; S = S || JSON.parse(JSON.stringify(j.settings));
+  if (D.guest) D.items = D.items.map(it => localHid[it.pid] && it.v !== 'ign' ? { ...it, v: 'ign', reason: 'انت طنّشته', hid: 1 } : it);
   render();
+  if (location.hash.startsWith('#item=') && $('#itemSheet').hidden) openItem(decodeURIComponent(location.hash.slice(6)), true);
 }
 
 // ---------- الشاشة الرئيسية ----------
@@ -91,6 +101,10 @@ function render() {
 function renderNotices() {
   const out = [], inst = installCard();
   if (inst) out.push(inst);
+  if (newsSeen() < NEWS_V) out.push(`<div class="news"><button class="x" id="newsX" aria-label="اقفل">×</button><b>🆕 الجديد في الأداة</b>
+    <ul><li>كل عرض عليه <b>درجة من 10</b>، وتقدر ترتّب بيها</li><li>دوس على أي منتج تشوف <b>رسمة سعره</b> في الشهر وأسعاره في المواقع التانية</li>
+    <li><b>سعر الكيلو واللتر</b> في السوبر ماركت، وأرخصهم بجد</li><li>في «بتابعها» تقدر تتابع منتج <b>باسمه</b> في كل المواقع</li><li>كل يوم 9 الصبح إشعار بـ<b>أحسن 5 عروض</b></li>
+    ${D.guest ? '' : '<li>«مش مهتم» على أي منتج، والأداة <b>بتتعلم ذوقك</b></li>'}</ul></div>`);
   for (const s of Object.keys(SITES).filter(s => D.settings.sites[s] && siteDown(D.sites[s]))) {
     const st = D.sites[s];
     out.push(`<div class="notice">⚠ <b>${SITES[s]} مقفول دلوقتي</b> — ${esc((st.reason || 'الموقع منع القراية').replace(/ — بنسيبه.*$/, ''))}.
@@ -102,8 +116,10 @@ function renderNotices() {
   if (pushState === 'unsupported-ios-browser' && !inst) out.push(`<div class="notice info">📲 علشان الإشعارات: زرار المشاركة <b>⎋</b> ← <b>إضافة للشاشة الرئيسية</b>، وافتح من الأيقونة.</div>`);
   $('#notices').innerHTML = out.join('');
   const pb = $('#pushBtn'); if (pb) pb.onclick = enablePush;
+  const nx = $('#newsX'); if (nx) nx.onclick = () => { try { localStorage.setItem('news', String(NEWS_V)); } catch (e) {} renderNotices(); };
   bindInstall();
 }
+const newsSeen = () => { try { return +(localStorage.getItem('news') || 0); } catch (e) { return NEWS_V; } };
 
 // ---------- التثبيت على الموبايل ----------
 // أندرويد (كروم/سامسونج): زرار «ثبّت» بيطلّع رسالة التثبيت بتاعة الموبايل على طول، والأيقونة بتفتح الأداة بالمفتاح من غير لينكات.
@@ -161,19 +177,23 @@ function card(it) {
   const shown = it.was && !warn ? Math.round((it.was - it.price) / it.was * 100) : 0;
   const off = shown || real;
   const meta = [SITES[it.site], it.rating ? `⭐ ${it.rating}` : '', trusted ? '✓ بايع موثوق' : '', it.collecting ? 'جديد علينا' : ''].filter(Boolean).join(' · ');
-  return `<a class="deal ${it.v}" href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer">
+  const sc = it.sc ?? it.score;
+  return `<div class="deal ${it.v}" data-pid="${esc(it.pid)}" role="button" tabindex="0">
     ${thumb(it.image, it.cat)}
+    ${sc ? `<span class="score ${sc >= 8 ? 'hi' : sc >= 6 ? 'mid' : ''}" title="الدرجة من 10">${sc}</span>` : ''}
     <div class="info">
       <div class="t">${esc(it.title)}</div>
       <div class="pr"><b>${fmt(it.price)} ج</b>${shown ? `<s>${fmt(it.was)}</s>` : ''}${off >= 1 ? `<span class="off">-${off}%</span>` : ''}</div>
       ${reasons.map(r => `<div class="why">${esc(r)}</div>`).join('')}
       ${warn ? `<div class="why w">${esc(shortWhy(warn))}</div>` : ''}
+      ${it.unit ? `<div class="unit">${UNIT_AR[it.unit.k]} بـ ${it.unit.k === 'pc' ? it.unit.up.toFixed(2) : fmt(it.unit.up)} ج</div>` : ''}
       <div class="meta">${esc(meta)}</div>
-    </div></a>`;
+    </div></div>`;
 }
 
 function renderDeals() {
-  const rank = (a, b) => (b.real ?? b.shown ?? 0) - (a.real ?? a.shown ?? 0);
+  const disc = x => x.real ?? x.shown ?? 0;
+  const rank = sortBy === 'price' ? (a, b) => a.price - b.price : sortBy === 'disc' ? (a, b) => disc(b) - disc(a) : (a, b) => (b.sc ?? 0) - (a.sc ?? 0) || disc(b) - disc(a);
   // صف المواقع: الكل + كل موقع شغال وجنبه عدد عروضه. الموقع المختار بيعرض عروضه هو بس
   const on = Object.keys(SITES).filter(s => D.settings.sites[s]);
   if (siteSel !== 'all' && !on.includes(siteSel)) siteSel = 'all';
@@ -184,6 +204,7 @@ function renderDeals() {
   const hot = items.filter(it => it.v === 'hot').sort(rank), good = items.filter(it => it.v === 'good').sort(rank);
   const ignAll = items.filter(it => it.v === 'ign').sort((a, b) => b.at - a.at), ign = ignAll.slice(0, 60);
   let h = '';
+  if (hot.length + good.length > 1) h += `<div class="sortbar"><span>رتّب:</span>${[['score', '⭐ الأحسن'], ['disc', '💸 أكبر خصم'], ['price', '🔻 الأرخص']].map(([k, l]) => `<button class="${sortBy === k ? 'on' : ''}" data-sort="${k}">${l}</button>`).join('')}</div>`;
   if (hot.length) h += `<h2 class="sec">🔥 لقطات — تستاهل</h2>` + hot.map(card).join('');
   if (good.length) h += `<h2 class="sec">✅ عروض كويسة</h2>` + good.map(card).join('');
   if (!hot.length && !good.length) {
@@ -192,26 +213,123 @@ function renderDeals() {
       : `<div class="empty"><div class="big">🔍</div><p><b>مفيش عروض تستاهل دلوقتي</b></p>
       <p>${D.tracked ? `بنراقب أسعار <b>${fmt(D.tracked)}</b> منتج. أول ما حاجة تنزل بجد هتظهر هنا.` : 'أول ما اللفّة تجيب أسعار هتظهر هنا.'}</p></div>`;
   }
+  // 🛒 أرخص كيلو/لتر/حتة لكل حاجة دوّرنا عليها في السوبر ماركت
+  const U = (D.units || []).map(g => ({ ...g, list: g.list.filter(x => siteSel === 'all' || x.site === siteSel) })).filter(g => g.list.length);
+  if (U.length) h += `<details class="ignored units"><summary>🛒 الأرخص بالكيلو واللتر في السوبر ماركت</summary>${U.map(g => `
+    <div class="ugroup"><div class="uq">«${esc(g.q)}» <span class="sub">· ${UNIT_AR[g.k]} · من ${g.n} منتج</span></div>${g.list.map((x, i) => `
+      <a class="ign" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer">${thumb(x.image, 'grocery')}
+        <div class="info"><div class="t">${i === 0 ? '🥇 ' : ''}${esc(x.title)}</div>
+        <div class="m"><b>${UNIT_AR[g.k]} بـ ${g.k === 'pc' ? x.up.toFixed(2) : fmt(x.up)} ج</b> · ${fmt(x.price)} ج · ${SITES[x.site]}</div></div></a>`).join('')}</div>`).join('')}</details>`;
   if (ign.length) {
     const n = ignAll.length;
     h += `<details class="ignored"><summary>🚫 ${n} ${n === 1 ? 'عرض اتطنّش' : n <= 10 ? 'عروض اتطنّشت' : 'عرض اتطنّشوا'} — شوف ليه</summary>${ign.map(it => `
-      <a class="ign" href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer">${thumb(it.image, it.cat)}
+      <div class="ign" data-pid="${esc(it.pid)}" role="button" tabindex="0">${thumb(it.image, it.cat)}
         <div class="info"><div class="t">${esc(it.title)}</div>
         <div class="m">${fmt(it.price)} ج${it.was ? ` <s>${fmt(it.was)}</s>` : ''} · ${SITES[it.site]}</div>
-        <div class="r">${esc(it.reason)}</div></div></a>`).join('')}${n > ign.length ? `<div class="ign more">ودول آخر ${ign.length} بس</div>` : ''}</details>`;
+        <div class="r">${esc(it.reason)}</div></div></div>`).join('')}${n > ign.length ? `<div class="ign more">ودول آخر ${ign.length} بس</div>` : ''}</details>`;
   }
   $('#view').innerHTML = bar + h;
   document.querySelectorAll('.sites [data-site]').forEach(b => b.onclick = () => {
     siteSel = b.dataset.site; try { localStorage.setItem('site', siteSel); } catch (e) {}
     renderDeals(); window.scrollTo({ top: 0 });
   });
+  document.querySelectorAll('.sortbar [data-sort]').forEach(b => b.onclick = () => { sortBy = b.dataset.sort; try { localStorage.setItem('sort', sortBy); } catch (e) {} renderDeals(); });
+  document.querySelectorAll('#view [data-pid]').forEach(el => { el.onclick = () => openItem(el.dataset.pid); el.onkeydown = e => { if (e.key === 'Enter') openItem(el.dataset.pid); }; });
 }
 
+// ---------- صفحة المنتج: الرسمة والأسعار في المواقع التانية ----------
+// رسمة أقل سعر في كل يوم (آخر 30 يوم)، وخط متقطع للمتوسط. الزمن من الشمال لليمين زي أي رسمة
+function chart(h, today, S) {
+  if (!h || h.length < 2) return `<div class="nochart">📊 لسه بنجمع سعره${h && h.length ? ' (شفناه يوم واحد)' : ''}. الرسمة بتظهر من تاني يوم.</div>`;
+  const W = 340, H = 150, L = 8, R = 8, T = 16, B = 22;
+  const d0 = Math.min(h[0][0], today - 7), ps = h.map(x => x[1]), avg = S && S.n >= 2 ? S.avg : null;
+  let lo = Math.min(...ps, avg ?? Infinity), hi = Math.max(...ps, avg ?? -Infinity);
+  const pad = Math.max((hi - lo) * 0.22, hi * 0.03); lo -= pad; hi += pad * 0.6;   // مسافة تحت وفوق علشان أقل سعر ميبانش كأنه صفر
+  const x = d => L + (d - d0) / Math.max(1, today - d0) * (W - L - R), y = p => T + (hi - p) / (hi - lo) * (H - T - B);
+  // خطوة لكل يوم (السعر بيفضل زي ما هو لحد ما يتغير)
+  let path = `M${x(h[0][0]).toFixed(1)},${y(h[0][1]).toFixed(1)}`;
+  for (let i = 1; i < h.length; i++) path += `H${x(h[i][0]).toFixed(1)}V${y(h[i][1]).toFixed(1)}`;
+  const last = h[h.length - 1], end = x(Math.max(last[0], today));
+  path += `H${end.toFixed(1)}`;
+  const minI = ps.indexOf(Math.min(...ps)), base = H - B;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="رسمة سعره في آخر ${today - d0} يوم">
+    <path d="${path}V${base}H${x(h[0][0]).toFixed(1)}Z" class="area"/>
+    ${avg ? `<line x1="${L}" x2="${W - R}" y1="${y(avg).toFixed(1)}" y2="${y(avg).toFixed(1)}" class="avg"/><text x="${L + 2}" y="${(y(avg) - 4).toFixed(1)}" class="lbl" text-anchor="start">المتوسط ${fmt(avg)}</text>` : ''}
+    <path d="${path}" class="line"/>
+    <circle cx="${x(h[minI][0]).toFixed(1)}" cy="${y(h[minI][1]).toFixed(1)}" r="3.5" class="dot lo"/>
+    <circle cx="${end.toFixed(1)}" cy="${y(last[1]).toFixed(1)}" r="4.5" class="dot"/>
+    <text x="${(end - 8).toFixed(1)}" y="${(y(last[1]) + (y(last[1]) > H - B - 16 ? -9 : 15)).toFixed(1)}" class="lbl now" text-anchor="end">${fmt(last[1])}</text>
+    ${minI !== h.length - 1 ? `<text x="${Math.max(L + 30, x(h[minI][0])).toFixed(1)}" y="${(y(h[minI][1]) + 15).toFixed(1)}" class="lbl lo" text-anchor="middle">${fmt(h[minI][1])}</text>` : ''}
+    <text x="${W - R}" y="${H - 6}" class="lbl" text-anchor="end">النهارده</text>
+    <text x="${L}" y="${H - 6}" class="lbl" text-anchor="start">من ${today - d0 <= 10 ? (today - d0) + ' أيام' : (today - d0) + ' يوم'}</text>
+  </svg>`;
+}
+let itemReq = 0;
+async function openItem(pid, fromHash) {
+  const it = D && D.items.find(x => x.pid === pid);
+  if (!it) return;
+  if (!fromHash) history.pushState({ i: 1 }, '', '#item=' + encodeURIComponent(pid));
+  const el = $('#itemSheet'), req = ++itemReq;
+  const why = (it.why || []).filter(w => !w.startsWith('📊'));
+  const sc = it.sc ?? it.score;
+  const adj = sc != null && it.score != null ? sc - it.score : 0;
+  const others = (it.others && it.others.length ? it.others : it.other ? [{ s: it.other.s, p: it.other.p }] : []).filter(o => SITES[o.s]);
+  const hid = !!(it.hid || localHid[pid]);
+  el.innerHTML = `<header class="top"><div class="brand"><button class="iconbtn" id="closeItem" aria-label="رجوع">→</button><div><h1>${SITES[it.site]}</h1><div class="sub">${esc(CAT_AR[it.cat] || '')}</div></div></div></header>
+  <main>
+    <div class="ihead">${thumb(it.image, it.cat)}<div class="info"><div class="t full">${esc(it.title)}</div>
+      <div class="pr"><b>${fmt(it.price)} ج</b>${it.was ? `<s>${fmt(it.was)}</s>` : ''}</div>
+      ${it.unit ? `<div class="unit">${UNIT_AR[it.unit.k]} بـ ${it.unit.k === 'pc' ? it.unit.up.toFixed(2) : fmt(it.unit.up)} ج</div>` : ''}</div></div>
+    ${sc ? `<div class="bigscore ${sc >= 8 ? 'hi' : sc >= 6 ? 'mid' : ''}"><b>${sc}</b><span>/10</span><div class="sub">${it.v === 'hot' ? '🔥 لقطة' : it.v === 'good' ? '✅ عرض كويس' : '🚫 ' + esc(it.reason || 'اتطنّش')}${adj < 0 ? ` · نزّلناها ${-adj} علشان بتطنّش ${esc(CAT_AR[it.cat] || 'القسم ده')} كتير` : adj > 0 ? ` · زوّدناها ${adj} علشان بتفتح ${esc(CAT_AR[it.cat] || 'القسم ده')} كتير` : ''}</div></div>` : ''}
+    ${why.length ? `<div class="group whys">${why.map(w => `<div class="${w.startsWith('⚠') ? 'w' : ''}">${esc(w)}</div>`).join('')}</div>` : ''}
+    <div class="group"><h2>📈 سعره في آخر شهر</h2><div id="chartBox"><div class="nochart">بنجيب الأسعار…</div></div></div>
+    ${others.length ? `<div class="group"><h2>🏪 نفس المنتج في مواقع تانية</h2>${others.map(o => `<a class="item orow" ${o.u ? `href="${esc(safeUrl(o.u))}" target="_blank" rel="noopener noreferrer"` : ''}><div class="lbl">${SITES[o.s]}<small>${o.p > it.price ? `أغلى بـ ${fmt(o.p - it.price)} ج` : o.p < it.price ? `أرخص بـ ${fmt(it.price - o.p)} ج` : 'نفس السعر'}</small></div><b>${fmt(o.p)} ج${o.u ? ' ↗' : ''}</b></a>`).join('')}</div>` : ''}
+    <a class="btn" id="goSite" href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer">افتح في ${SITES[it.site]} ↗</a>
+    <button class="btn ghost" id="hideBtn" style="margin-top:8px">${hid ? '↩ رجّعه للعروض' : '🚫 مش مهتم بده'}</button>
+    ${D.guest || hid ? '' : '<p class="sub" style="text-align:center">لما تقول «مش مهتم» على كذا حاجة من نفس القسم، الأداة بتقلّل من عروضه لوحدها</p>'}
+  </main>`;
+  el.hidden = false; el.scrollTop = 0; document.body.style.overflow = 'hidden';
+  $('#closeItem').onclick = () => history.back();
+  $('#goSite').onclick = () => { if (!D.readOnly) api('/api/taste', { pid, act: 'open' }).catch(() => {}); };
+  $('#hideBtn').onclick = () => hideItem(it, !hid);
+  const r = await api('/api/item?pid=' + encodeURIComponent(pid)).catch(() => null);
+  if (req !== itemReq || el.hidden) return;
+  const S = r && r.S, hp = r && r.ok ? r.h.map(x => x[1]) : [];
+  $('#chartBox').innerHTML = r && r.ok ? chart(r.h, r.today, S) + (hp.length >= 2 ? `<div class="cstats"><span>أقل سعر <b>${fmt(Math.min(...hp))}</b></span>${S && S.n >= 2 ? `<span>متوسط الشهر <b>${fmt(S.avg)}</b></span>` : ''}<span>أعلى سعر <b>${fmt(Math.max(...hp))}</b></span></div>` : '') : `<div class="nochart">${esc((r && r.error) || 'مقدرناش نجيب الأسعار، جرّب تاني')}</div>`;
+}
+async function hideItem(it, on) {
+  if (D.guest || D.readOnly) {
+    if (on) localHid[it.pid] = Date.now(); else delete localHid[it.pid];
+    saveLocalHid();
+  } else {
+    const r = await api('/api/taste', { pid: it.pid, act: on ? 'hide' : 'unhide' });
+    if (!r.ok) return toast(r.error || 'حصلت مشكلة، جرّب تاني');
+    D.taste = r.taste;
+  }
+  toast(on ? 'تمام ✓ مش هيظهرلك تاني في العروض' : 'رجع ✓');
+  history.back();
+  await load();
+}
+function closeItem() { $('#itemSheet').hidden = true; document.body.style.overflow = $('#settings').hidden ? '' : 'hidden'; itemReq++; }
+
 // ---------- بتابعها ----------
+let wmode = 'q';
 function renderWatch() {
   let h = '';
   for (const w of D.watch) {
     const reached = w.price != null && w.price <= w.target;
+    if (w.q) {
+      const pct = w.price != null ? Math.max(4, Math.min(100, Math.round(w.target / w.price * 100))) : 0;
+      h += `<div class="wcard ${reached ? 'reached' : ''}">
+        <a class="top-row" ${w.url ? `href="${esc(safeUrl(w.url))}" target="_blank" rel="noopener noreferrer"` : ''}>${w.image ? thumb(w.image, '') : '<div class="thumb"><span class="ph">🔎</span></div>'}
+          <div class="info"><div class="q">🔎 ${esc(w.q)}</div><div class="t small">${w.title ? 'أرخص واحد لقيناه: ' + esc(w.title) : 'بندوّر عليه في كل المواقع… هيظهر بعد لفّة أو اتنين'}</div>
+          <div class="pr">${w.price != null ? `<b>${fmt(w.price)} ج</b>` : '<span class="sub">السعر: لسه</span>'}<span class="tgt">عاوزه بـ ${fmt(w.target)} ج</span></div></div></a>
+        ${w.price != null ? `<div class="bar"><span style="width:${pct}%"></span></div>` : ''}
+        <div class="foot"><span class="${reached ? 'good' : 'sub'}">${w.price == null ? '' : reached ? '✓ لقيناه بالسعر اللي عاوزه' : `باقي ${fmt(w.price - w.target)} ج`}${w.low && w.price != null && w.low < w.price ? ` · أقل سعر شفناه ${fmt(w.low)} ج` : ''}</span>
+          <span class="sub">${w.err ? esc(w.err) : w.checked ? `${w.site ? SITES[w.site] + ' · ' : ''}${w.n ? w.n + ' نتيجة · ' : ''}اتشيّك ${ago(w.checked)}` : 'كل المواقع'}</span>
+          ${D.readOnly ? '' : `<button class="link" data-del="${esc(w.id)}">شيل</button>`}</div></div>`;
+      continue;
+    }
     const pct = w.price != null ? Math.max(4, Math.min(100, Math.round(w.target / w.price * 100))) : 0;
     h += `<div class="wcard ${reached ? 'reached' : ''}">
       <a class="top-row" href="${esc(safeUrl(w.url))}" target="_blank" rel="noopener noreferrer">${thumb(w.image, '')}
@@ -222,21 +340,25 @@ function renderWatch() {
         <span class="sub">${w.err ? `<span class="bad">آخر محاولة: ${esc(w.err)}</span>` : w.checked ? `${SITES[w.site]} · اتشيّك ${ago(w.checked)}` : SITES[w.site]}</span>
         ${D.readOnly ? '' : `<button class="link" data-del="${esc(w.id)}">شيل</button>`}</div></div>`;
   }
+  const byName = wmode === 'q';
   const form = `<form class="form" id="wform">
-    <label class="field"><span>لينك المنتج من أمازون أو نون</span><input type="url" id="wurl" placeholder="ألزق اللينك هنا" required></label>
+    <div class="seg wide" id="wmode"><button type="button" data-m="q" class="${byName ? 'on' : ''}">🔎 باسمه</button><button type="button" data-m="url" class="${byName ? '' : 'on'}">🔗 بلينك المنتج</button></div>
+    ${byName ? `<label class="field"><span>اسم المنتج (هندوّر عليه في المواقع الخمسة)</span><input type="text" id="wq" placeholder="مثلاً: ايفون 15 برو 256" maxlength="60" required></label>`
+      : `<label class="field"><span>لينك المنتج من أمازون أو نون</span><input type="url" id="wurl" placeholder="ألزق اللينك هنا" required></label>`}
     <label class="field"><span>السعر اللي عاوزه (جنيه)</span><input type="number" id="wtarget" inputmode="numeric" min="1" placeholder="مثلاً 12000" required></label>
     <button class="btn">تابع وابعتلي إشعار أول ما يوصله</button>
     <div class="err" id="werr"></div></form>`;
   if (D.guest) { $('#view').innerHTML = h || `<div class="empty slim"><div class="big">👁</div><p>مفيش منتجات بنتابعها دلوقتي.</p></div>`; return; }
-  if (!D.watch.length) h = `<div class="empty slim"><div class="big">👁</div><p>ألزق لينك أي منتج وحط السعر اللي عاوزه، وأول ما يوصله هيجيلك إشعار.</p></div>` + form;
+  if (!D.watch.length) h = `<div class="empty slim"><div class="big">👁</div><p>اكتب اسم أي منتج (أو ألزق لينكه) وحط السعر اللي عاوزه، وأول ما أي موقع يوصله هيجيلك إشعار.</p></div>` + form;
   else h += `<details class="addw"><summary>➕ تابع منتج جديد</summary>${form}</details>`;
   $('#view').innerHTML = h;
   $('#wform').onsubmit = async e => {
     e.preventDefault();
-    const r = await api('/api/watch', { url: $('#wurl').value, target: $('#wtarget').value });
+    const r = await api('/api/watch', wmode === 'q' ? { q: $('#wq').value, target: $('#wtarget').value } : { url: $('#wurl').value, target: $('#wtarget').value });
     if (!r.ok) { $('#werr').textContent = r.error || 'حصلت مشكلة'; return; }
     D.watch = r.watch; toast('تمام ✓ هنشيّك عليه كل لفّة'); render();
   };
+  document.querySelectorAll('#wmode [data-m]').forEach(b => b.onclick = () => { wmode = b.dataset.m; renderWatch(); const d = $('details.addw'); if (d) d.open = true; });
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     const r = await api('/api/watch/delete', { id: b.dataset.del });
     if (r.ok) { D.watch = r.watch; render(); }
@@ -300,6 +422,18 @@ function renderGuestSettings() {
   bindSettings();
 }
 
+// ذوقك: اللي الأداة اتعلمته من «مش مهتم» ومن المنتجات اللي بتفتحها
+function tasteGroup() {
+  const T = D.taste; if (!T) return '';
+  const adj = Object.entries(T.adj || {});
+  return `<div class="group" id="taste"><h2>🧠 ذوقك</h2>
+    <div class="sub" style="padding:0 14px 8px">لما تدوس «مش مهتم» على منتج، أو تفتح منتجات من قسم كتير، الأداة بتعلّي أو تنزّل درجة عروضه. اللي بيقل عن 4 من 10 مبيجيلوش إشعار.</div>
+    ${adj.length ? adj.map(([c, a]) => `<div class="item"><div class="lbl">${esc(CAT_AR[c] || c)}<small>${a < 0 ? 'بتطنّش منه كتير' : 'بتفتح منه كتير'}</small></div><b class="${a < 0 ? 'bad' : 'good'}">${a > 0 ? '+' : '−'}${Math.abs(a)}</b></div>`).join('')
+      : '<div class="item"><div class="lbl">لسه متعلمناش حاجة<small>دوس على أي عرض مش عاجبك وقول «مش مهتم»</small></div></div>'}
+    ${T.hidden ? `<div class="item"><div class="lbl">طنّشت ${T.hidden} منتج<small>مش بيظهروا في العروض ومبيجيلكش عليهم إشعار</small></div><button class="btn small ghost" id="tasteReset">ابدأ من الأول</button></div>` : ''}
+  </div>`;
+}
+
 function renderSettings() {
   if (D.guest) return renderGuestSettings();
   const ro = false, st = D.sites;   // المفتاح المؤقت بيشوف نفس الشكل، والسيرفر هو اللي بيرفض الحفظ
@@ -333,7 +467,10 @@ function renderSettings() {
       <div class="item"><div class="lbl">اللقطات بس<small>لو مقفول هيوصلك كمان على العروض الكويسة</small></div>${sw('n:hotOnly', S.notify.hotOnly, ro)}</div>
       <div class="item"><div class="lbl">ساعات هدوء<small>من 12 بالليل لـ 8 الصبح: اللي يجي فيها يتجمع ويوصلك الصبح</small></div>${sw('n:quiet', S.notify.quiet, ro)}</div>
       <div class="item"><div class="lbl">المنتجات اللي بتابعها<small>إشعار أول ما المنتج يوصل للسعر اللي عاوزه</small></div>${sw('n:watch', S.notify.watch, ro)}</div>
+      <div class="item"><div class="lbl">☀️ أحسن 5 عروض كل يوم الصبح<small>إشعار واحد الساعة 9 (بيوصل كمان للي بعتله اللينك)</small></div>${sw('n:digest', S.notify.digest, ro)}</div>
+      <div class="item"><div class="lbl">🛎️ قولّي لو حاجة وقفت<small>كمبيوتر البيت وقف، أو موقع بقاله 6 ساعات مقفول، أو اللفّات وقفت (ليك انت بس)</small></div>${sw('n:alerts', S.notify.alerts, ro)}</div>
     </div>
+    ${tasteGroup()}
     <div class="group"><h2>الشكل</h2>
       <div class="item"><div class="lbl">نهاري / ليلي</div>${seg('theme', [['auto', 'تلقائي'], ['light', 'نهاري'], ['dark', 'ليلي']], theme, false)}</div>
     </div>
@@ -397,6 +534,10 @@ function bindSettings() {
     if (!confirm('تشيل مفتاح GitHub؟ المنبّه هيقف واللفّة هتمشي على جدول GitHub بس')) return;
     const r = await api('/api/alarm/delete', {}); if (r.ok) { D.alarm = r.alarm; renderSettings(); toast('اتشال'); }
   };
+  if ($('#tasteReset')) $('#tasteReset').onclick = async () => {
+    if (!confirm('تمسح كل اللي الأداة اتعلمته؟ المنتجات اللي طنّشتها هترجع تظهر')) return;
+    const r = await api('/api/taste', { act: 'reset' }); if (r.ok) { D.taste = r.taste; renderSettings(); toast('اتمسح ✓'); load(); }
+  };
   if ($('#testPush')) $('#testPush').onclick = async () => {
     let endpoint;   // الضيف بيجرّب على موبايله هو بس
     if (D.guest) try { endpoint = (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint; } catch (e) {}
@@ -435,9 +576,12 @@ async function enablePush() {
 // ---------- تشغيل ----------
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); window.scrollTo({ top: 0 }); });
 $('#openSettings').onclick = () => { if (!D) return; history.pushState({ s: 1 }, '', '#settings'); openSettings(); };
-window.addEventListener('popstate', () => { if (location.hash !== '#settings' && !$('#settings').hidden) closeSettings(); });
+window.addEventListener('popstate', () => {
+  if (!location.hash.startsWith('#item=') && !$('#itemSheet').hidden) closeItem();
+  if (location.hash !== '#settings' && !$('#settings').hidden) closeSettings();
+});
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && K) load(); });
-setInterval(() => { if (document.visibilityState === 'visible' && K && $('#settings').hidden) load(); }, 60000);
+setInterval(() => { if (document.visibilityState === 'visible' && K && $('#settings').hidden && $('#itemSheet').hidden) load(); }, 60000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 (async () => {
   try { await Promise.race([checkPush(), new Promise(r => setTimeout(r, 3000))]); } catch (e) {}

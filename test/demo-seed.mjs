@@ -25,6 +25,7 @@ for (let d = 20; d >= 1; d--) {
 const w1 = await app('/api/watch', { url: 'https://www.amazon.eg/dp/B0CHX1W1XY', target: 38000 });
 const w2 = await app('/api/watch', { url: 'https://www.noon.com/egypt-ar/playstation-5-slim/N70017420V/p/', target: 24000 });
 const ids = w2.watch.map(w => w.id);
+await app('/api/watch', { q: 'جالاكسي A55', target: 17000 });
 const s = await fetch(BASE + '/api/app?k=' + KEY).then(r => r.json()); s.settings.want = ['بلايستيشن 5', 'ايربودز']; await app('/api/settings', s.settings);
 const final = [
   { ...hist[0][0], price: 12000, was: 18000, trusted: true },
@@ -42,7 +43,13 @@ const final = [
   P('amazon', 'B0T800AAA1', 'audio', 'ساعة ذكية T800 Ultra بشاشة 2.09 بوصة', { price: 499, was: 1200, rating: 3.6 }),
   P('noon', 'N0WH520AA1', 'audio', 'سماعة سوني WH-CH520 لاسلكية بالبلوتوث على الأذن مع ميكروفون، بيج', { price: 1899, was: 2499, trusted: true, image: 'https://f.nooncdn.com/s/app/com/noon/images/media-placeholder.svg' }),
   P('amazon', 'B0WH520AA1', 'audio', 'Sony WH-CH520 Wireless Headphones Bluetooth On-Ear, Beige', { price: 2150 }),
+  // موبايلات من غير كود موديل: بتتقارن بالاسم
+  P('noon', 'N0A55BBBB1', 'phones', 'سامسونج جالاكسي A55 5G رام 8 جيجا 256 جيجا، كحلي', { price: 17499, trusted: true, rating: 4.5, count: 310 }),
+  P('amazon', 'B0A55BBBB1', 'phones', 'Samsung Galaxy A55 5G, 8GB RAM, 256GB, Awesome Navy', { price: 19999, trusted: true }),
+  // سوبر ماركت: سعر اللتر
+  ...[['N0OIL1', 'زيت عباد الشمس كريستال 1.6 لتر', 165], ['N0OIL2', 'زيت ذرة عافية 2.2 لتر', 205], ['N0OIL3', 'زيت خليط هلا 700 مل', 75], ['N0OIL4', 'زيت عباد الشمس 4 × 0.8 لتر', 320]]
+    .map(([id, t, price]) => P('noon', id, 'grocery', t, { q: 'زيت طعام', price, rating: 4.4 })),
 ];
-const r = await post('/api/run/report', { now, startedAt: now - 95e3, finishedAt: now, jobs: [{ cat: 'audio', q: 'سماعات سوني' }, { cat: 'kitchen', q: 'قلاية هوائية' }], status: { amazon: { ok: true, pages: 2, items: 58 }, noon: { ok: true, pages: 2, items: 41 } }, obs: final,
+const r = await post('/api/run/report', { now, startedAt: now - 95e3, finishedAt: now, jobs: [{ cat: 'audio', q: 'سماعات سوني' }, { cat: 'kitchen', q: 'قلاية هوائية' }, { cat: 'phones', q: 'موبايل سامسونج جالاكسي' }, { cat: 'grocery', q: 'زيت طعام' }, { cat: 'want', q: 'جالاكسي A55' }], status: { amazon: { ok: true, pages: 2, items: 58 }, noon: { ok: true, pages: 2, items: 41 } }, obs: final,
   watch: [{ id: ids[0], ok: true, price: 40999, title: 'ابل ايفون 15 (128 جيجا) - أسود', image: 'https://img.example/phones.png' }, { id: ids[1], ok: true, price: 23899, title: 'سوني بلايستيشن 5 سليم - نسخة الديسك', image: 'https://img.example/gaming.png' }] });
 console.log(JSON.stringify(r));

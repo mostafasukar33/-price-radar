@@ -50,14 +50,111 @@ export function extractModel(title) {
     const gb = parseFloat(m[1]) * (/T|تيرا/i.test(m[2]) ? 1024 : 1);
     if (gb >= 16 && (storage == null || gb > storage)) storage = gb;
   }
-  return { codes, storage, cpu };
+  const out = { codes, storage, cpu };
+  // الموبايلات أغلبها مكتوب من غير كود موديل («سامسونج جالاكسي A55 256 جيجا»): بنطلّع اسمها (phoneKey)
+  const pk = phoneKey(title, storage);
+  if (pk) { out.k = pk.k; if (pk.r) out.r = pk.r; }
+  return out;
 }
-// مطابقة دقيقة: كود موديل مشترك، ونفس المساحة (لو مكتوبة في واحد لازم تبقى مكتوبة ونفس الرقم في التاني)، ولو الاتنين مكتوب فيهم معالج لازم يبقى نفسه
+// مطابقة دقيقة: كود موديل مشترك، ونفس المساحة (لو مكتوبة في واحد لازم تبقى مكتوبة ونفس الرقم في التاني)، ولو الاتنين مكتوب فيهم معالج لازم يبقى نفسه.
+// أو (للموبايلات) نفس اسم الموبايل بالظبط ونفس المساحة، والرامات نفسها لو الاتنين كاتبينها.
+// بترجع 'code' أو 'name' (مطابقة بالاسم: الـ Worker بيرفضها لو السعرين بعاد عن بعض أوي) أو false
 export function sameModel(a, b) {
-  if (!a || !b || !a.codes?.length || !b.codes?.length) return false;
-  if ((a.storage ?? null) !== (b.storage ?? null)) return false;
-  if (a.cpu?.length && b.cpu?.length && !a.cpu.some(c => b.cpu.includes(c))) return false;
-  return a.codes.some(c => b.codes.includes(c));
+  if (!a || !b) return false;
+  if (a.codes?.length && b.codes?.length && (a.storage ?? null) === (b.storage ?? null)
+    && !(a.cpu?.length && b.cpu?.length && !a.cpu.some(c => b.cpu.includes(c)))
+    && a.codes.some(c => b.codes.includes(c))) return 'code';
+  if (a.k && b.k && a.k === b.k && (a.r == null || b.r == null || a.r === b.r)) return 'name';
+  return false;
+}
+
+// ---------- اسم الموبايل (من غير كود موديل) ----------
+// بنترجم الكلام العربي للإنجليزي، ونطلّع: الماركة/السلسلة + رقم الموديل + النوع (برو/ماكس/الترا...) + 5G + المساحة.
+// لازم المساحة تبقى مكتوبة (الإكسسوارات زي الجراب مبيبقاش فيها مساحة)، وأي اسم فيه كلمة إكسسوار مبيطلعلوش اسم.
+const AR_EN = [
+  [/سامسونج|سامسونغ/g, 'samsung'], [/جالاكسي|جالكسي|غالاكسي|جلاكسي/g, 'galaxy'], [/(ا|آ)يفون/g, 'iphone'], [/(ا|أ)بل/g, 'apple'],
+  [/شاومي|شاومى|شياومي/g, 'xiaomi'], [/ريدمي|ريدمى|ردمي/g, 'redmi'], [/بوكو/g, 'poco'], [/(ا|أ)وبو/g, 'oppo'], [/رينو/g, 'reno'],
+  [/ريلمي|ريلمى/g, 'realme'], [/هونر|هونور/g, 'honor'], [/هواوي|هواوى/g, 'huawei'], [/(ا|إ)نفينكس|انفنكس/g, 'infinix'], [/تكنو|تيكنو/g, 'tecno'],
+  [/فيفو/g, 'vivo'], [/نوت|نووت/g, 'note'], [/برو/g, 'pro'], [/ماكس/g, 'max'], [/(ا|أ)لترا|الترا/g, 'ultra'], [/بلس/g, 'plus'], [/لايت/g, 'lite'],
+  [/ميني/g, 'mini'], [/سبارك/g, 'spark'], [/كامون/g, 'camon'], [/هوت/g, 'hot'], [/نوفا/g, 'nova'],
+];
+export function normName(title) {
+  let t = String(title || '').toLowerCase().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+  for (const [re, en] of AR_EN) t = t.replace(re, ' ' + en + ' ');
+  return t.replace(/\+/g, ' plus ').replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)(gb|tb|g\b)/g, '$1 $2').replace(/[^a-z0-9.\u0600-\u06ff]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+const ACCESSORY = /(جراب|كفر|اسكرينه|سكرينه|واقي|لاصق|شاحن|كابل|كيبل|حامل|ستاند|عدسه|سير|حافظه|\b(case|cover|protector|glass|charger|cable|holder|stand|strap|lens|skin|film|adapter|for)\b)/;
+const FAMILY = 'iphone|galaxy|redmi|poco|reno|realme|honor|nova|infinix|tecno|vivo|oneplus|pixel|nokia|moto';
+const SERIES = 'note|hot|spark|camon|pova|smart|zero|find|magic|narzo|gt|x|z flip|z fold|flip|fold|y|v|a|c|f|s|m|k';
+const VARIANT = ['pro max', 'pro plus', 'pro', 'ultra', 'plus', 'max', 'lite', 'mini', 'fe', 'neo', 'prime'];
+export function phoneKey(title, storage) {
+  if (!storage) return null;
+  const t = normName(title);
+  if (ACCESSORY.test(t) || /\b(tab|pad|ipad|watch|buds|band)\b/.test(t)) return null;
+  const m = new RegExp(`\\b(${FAMILY})\\b(?: (?:galaxy|${FAMILY}))?(?: (${SERIES}))? ?\\b(\\d{1,3})\\b((?: (?:${VARIANT.join('|')})\\b)*)`).exec(t);
+  if (!m) return null;
+  // بعد الاسم حرف أو حرفين إنجليزي مش معروفين (Reno 11 «F»، Honor 200 «AI») = موبايل تاني ممكن نغلط فيه، فمنطلّعلوش اسم
+  const next = t.slice(m.index + m[0].length).trim().split(' ')[0] || '';
+  if (/^[a-z]{1,2}$/.test(next) && next !== 'g') return null;
+  let fam = m[1], ser = m[2] || '';
+  // «A 55» و«note 13» و«15»: لو السلسلة حرف واحد بنلزقه في الرقم (galaxy a55)
+  const num = (ser.length === 1 ? ser : (ser ? ser + ' ' : '')) + m[3];
+  const variant = (m[4] || '').trim().replace(/\bpro plus\b/, 'pro+').replace(/\bplus\b/, '+');
+  const g5 = /\b5 ?g\b/.test(t) ? ' 5g' : '';
+  const ram = (() => { const r = /(?:رام|ram|ذاكره)\s*(\d{1,2})\s*(?:gb|جيجا)?|(\d{1,2})\s*(?:gb|جيجا)\s*(?:رام|ram)/.exec(t); const v = r ? +(r[1] || r[2]) : null; return v && v <= 24 ? v : null; })();
+  return { k: `${fam} ${num}${variant ? ' ' + variant : ''}${g5}|${storage}`, r: ram };
+}
+// منتج اسمه فيه كل كلمات اللي بتدوّر عليه (البحث بالاسم في «بتابعها»): «ايفون 15» = iPhone 15 / ايفون 15 برو...
+export function matchesQuery(title, q) {
+  const words = normName(q).split(' ').filter(Boolean);
+  if (!words.length) return false;
+  const T = ' ' + normName(title) + ' ';
+  return words.every(w => /^\d/.test(w) || w.length < 3 ? T.includes(' ' + w + ' ') : T.includes(w));
+}
+export const isAccessory = title => ACCESSORY.test(normName(title));
+
+// ---------- سعر الكيلو واللتر والحتة ----------
+// «زيت 1.6 لتر» ← لتر، «نسكافيه 200 جم × 2» ← 0.4 كيلو، «بامبرز 64 حفاضة» ← حتة. بترجع {k: 'kg'|'l'|'pc', q} أو null
+const U_KG = 'kg|كجم|كيلو جرام|كيلوجرام|كيلو|كغ', U_G = 'g|gm|gr|grams?|جم|جرام|جرامات|غرام|غ', U_L = 'l|lt|ltr|liters?|litres?|لتر|لترات|ليتر', U_ML = 'ml|مل|ملل|مللي|ملي';
+const U_PC = 'قطع|قطعه|حفاضه|حفاضات|حبه|حبات|كيس|اكياس|فتله|فتلة|منديل|مناديل|كبسوله|كبسولات|pcs|pieces|count|ct|diapers|bags?|wipes|capsules|sachets?|tablets';
+export function unitInfo(title) {
+  const t = ' ' + String(title || '').toLowerCase().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/(\d),(\d)/g, '$1.$2').replace(/ة/g, 'ه').replace(/[أإآ]/g, 'ا') + ' ';
+  const N = '(\\d+(?:\\.\\d+)?)', X = '\\s*[x×*]\\s*', E = '(?![a-z\u0600-\u06ff])';
+  const pack = (() => {
+    const m = new RegExp(`(?:pack of|عبوه|عدد|مجموعه من)\\s*(\\d{1,3})${E}|(\\d{1,3})\\s*(?:pack|packs|عبوات|عبوه|علب|علبه|زجاجات|pcs pack)${E}`).exec(t);
+    return m ? +(m[1] || m[2]) : 1;
+  })();
+  const amount = (units, mul) => {
+    // «6 × 1 لتر» أو «1 لتر × 6» أو «1 لتر»
+    let m = new RegExp(`(\\d{1,3})${X}${N}\\s*(?:${units})${E}`).exec(t);
+    if (m) return +m[1] * +m[2] * mul;
+    m = new RegExp(`${N}\\s*(?:${units})${E}(?:${X}(\\d{1,3})${E})?`).exec(t);
+    if (m) return +m[1] * (m[2] ? +m[2] : pack) * mul;
+    return null;
+  };
+  const kg = amount(U_KG, 1) ?? amount(U_G, 0.001), l = amount(U_L, 1) ?? amount(U_ML, 0.001);
+  const pcm = new RegExp(`(\\d{1,4})\\s*(?:${U_PC})${E}`).exec(t), pc = pcm ? +pcm[1] * (new RegExp(`(\\d{1,3})${X}\\d{1,4}\\s*(?:${U_PC})`).test(t) ? 1 : pack) : null;
+  // فتلة الشاي «100 فتلة × 2 جرام»: الوزن الصغير ده وزن الحتة مش العبوة
+  if (pc && pc >= 2 && kg != null && kg < 0.02) return { k: 'pc', q: pc };
+  if (kg != null && kg >= 0.02 && kg <= 50) return { k: 'kg', q: +kg.toFixed(3) };
+  if (l != null && l >= 0.02 && l <= 50) return { k: 'l', q: +l.toFixed(3) };
+  if (pc != null && pc >= 2 && pc <= 2000) return { k: 'pc', q: pc };
+  return null;
+}
+export const UNIT_AR = { kg: 'الكيلو', l: 'اللتر', pc: 'الحتة' };
+
+// ---------- الدرجة من 10 ----------
+// الخصم الحقيقي مقارنة بسعره (لحد 5 درجات)، أرخص سعر في الشهر (+1)، أرخص من نفس المنتج في موقع تاني (لحد 3)، البايع والتقييم،
+// وبنخصم لو الموقع كاتب خصم مبالغ فيه. منتج جديد علينا من غير مقارنة: الخصم اللي الموقع كاتبه بيتحسب بس بربع وزنه.
+export function scoreOf({ hasHistory, realDisc, lowest, peerGap, shownDisc, trusted, rating, count, inflated }) {
+  let sc = 1;
+  if (hasHistory) { sc += Math.min(5, (realDisc || 0) * 100 / 6); if (lowest) sc += 1; }
+  if (peerGap > 0) sc += 0.5 + Math.min(2.5, peerGap * 100 / 6);
+  if (!hasHistory && !(peerGap > 0)) sc += Math.min(1.5, (shownDisc || 0) * 100 / 20);
+  if (trusted === true) sc += 1; else if (trusted === false) sc -= 1;
+  if (rating >= 4.5 && (count || 0) >= 50) sc += 0.5; else if (rating && rating < 4) sc -= 0.5;
+  if (inflated) sc -= 1;
+  return Math.max(1, Math.min(10, Math.round(sc * 2) / 2));
 }
 
 // ---------- ملخص 30 يوم (بيتحسب مرة في اليوم) ----------
@@ -98,7 +195,7 @@ export function defaultSettings() {
     cats: Object.fromEntries(CATEGORIES.map(([k]) => [k, { on: true, min: null, max: null }])),
     minDisc: 15, minRating: 4, trustedOnly: false,
     want: [], ban: ['جراب', 'اسكرينة', 'كابل', 'مستعمل'],
-    notify: { hotOnly: true, quiet: true, watch: true },
+    notify: { hotOnly: true, quiet: true, watch: true, digest: true, alerts: true },
   };
 }
 export function mergeSettings(s) {
@@ -183,7 +280,8 @@ export function judge(obs, S, h, peers, settings, today, catCfg) {
   if (!hasHistory) why.push('📊 لسه بنجمع سعره');
 
   const looksLikeOffer = hot || good || shownDisc >= d;
-  const base = { why, realDisc, shownDisc, collecting: !hasHistory, ref };
+  const score = scoreOf({ hasHistory, realDisc, lowest: hasHistory && price < S.min, peerGap: cheapestOther && price < cheapestOther.price ? (cheapestOther.price - price) / cheapestOther.price : 0, shownDisc, trusted: obs.trusted, rating: obs.rating, count: obs.count, inflated });
+  const base = { why, realDisc, shownDisc, collecting: !hasHistory, ref, score };
   if (!looksLikeOffer) return { ...base, verdict: 'none' };
 
   // الفلاتر (اللي يقع فيها بيتطنّش ويتسجل السبب)

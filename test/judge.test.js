@@ -1,7 +1,7 @@
 // اختبارات الحكم على العرض بأرقام محسوبة باليد. التشغيل: node --test test/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judge, computeSummary, extractModel, sameModel, bannedWord, defaultSettings, cairoDay } from '../shared/judge.js';
+import { judge, computeSummary, extractModel, sameModel, bannedWord, defaultSettings, cairoDay, unitInfo, scoreOf, matchesQuery } from '../shared/judge.js';
 
 const T = 20000;                       // رقم اليوم "النهارده"
 const set = defaultSettings();         // أقل خصم حقيقي 15%، أقل تقييم ⭐4
@@ -124,10 +124,10 @@ test('كود الموديل والمساحة: مطابقة دقيقة بس', () 
   assert.ok(sameModel(a, b));
   const s256 = extractModel('Samsung Galaxy A55 5G, 8GB RAM, 256GB, SM-A556E');
   const s128 = extractModel('سامسونج جالاكسي A55 SM-A556E رام 8 جيجا 128 جيجا');
-  assert.deepEqual(s256, { codes: ['SM-A556E'], storage: 256, cpu: [] });
+  assert.deepEqual(s256, { codes: ['SM-A556E'], storage: 256, cpu: [], k: 'galaxy a55 5g|256', r: 8 });
   assert.equal(s128.storage, 128);
   assert.equal(sameModel(s256, s128), false);                    // نفس الموديل بمساحة مختلفة
-  assert.equal(sameModel(s256, extractModel('Galaxy SM-A556E 256GB Awesome Navy')), true);
+  assert.equal(sameModel(s256, extractModel('Galaxy SM-A556E 256GB Awesome Navy')), 'code');
   assert.equal(sameModel(s256, extractModel('Galaxy SM-A556E')), false);                 // واحد كاتب المساحة والتاني لأ
   assert.deepEqual(extractModel('Lenovo IdeaPad Slim 3 15IRH8 i5-13420H 16GB 512GB SSD RTX4050'), { codes: ['15IRH8'], storage: 512, cpu: ['13420H'] });
   // دقة الشاشة وويندوز والمعالج مش موديل: لابتوبين مختلفين مكتوب فيهم 1920X1080 مش نفس الموديل
@@ -141,12 +141,56 @@ test('كود الموديل والمساحة: مطابقة دقيقة بس', () 
   const p7 = extractModel('ديل لابتوب برو 16 PC16250 مع معالج Core Ultra 7-265U/16GB DDR5/512GB'), p5 = extractModel('Dell Pro 16 PC16250 Laptop Intel Core Ultra 5 235U 16GB 512GB SSD');
   assert.deepEqual(p7.cpu, ['265U']); assert.deepEqual(p5.cpu, ['235U']);
   assert.equal(sameModel(p7, p5), false);
-  assert.equal(sameModel(p7, extractModel('Dell Pro 16 PC16250 Core Ultra 7 265U 512GB SSD')), true);
-  assert.equal(sameModel(p7, extractModel('Dell Pro 16 PC16250 512GB SSD')), true);   // واحد مش كاتب المعالج: بنعتمد على الموديل والمساحة
+  assert.equal(sameModel(p7, extractModel('Dell Pro 16 PC16250 Core Ultra 7 265U 512GB SSD')), 'code');
+  assert.equal(sameModel(p7, extractModel('Dell Pro 16 PC16250 512GB SSD')), 'code');   // واحد مش كاتب المعالج: بنعتمد على الموديل والمساحة
   assert.deepEqual(extractModel('Lenovo IdeaPad i7-1355U R7-7840HS 13620H').cpu, ['1355U', '7840HS', '13620H']);
   assert.deepEqual(extractModel('JBL Tune 520BT').cpu, []);
-  assert.deepEqual(extractModel('Apple iPhone 15 Pro Max 256GB'), { codes: [], storage: 256, cpu: [] });
+  assert.deepEqual(extractModel('Apple iPhone 15 Pro Max 256GB'), { codes: [], storage: 256, cpu: [], k: 'iphone 15 pro max|256' });
   assert.ok(sameModel(extractModel('قلاية هوائية فيليبس HD9252 سعة 4.1 لتر، 1400 وات'), extractModel('Philips Essential Airfryer HD9252/90, 4.1L, 1400W')));   // مفيش كود → مفيش مقارنة
+});
+
+test('اسم الموبايل: نفس الموبايل بالعربي والإنجليزي، ومش نفسه لو المساحة أو النوع أو الرامات مختلفة', () => {
+  const en = extractModel('Samsung Galaxy A55 5G, 8GB RAM, 256GB'), ar = extractModel('سامسونج جالاكسي A55 5G رام 8 جيجا 256 جيجا');
+  assert.equal(sameModel(en, ar), 'name');
+  assert.equal(sameModel(extractModel('Samsung Galaxy A55 5G, 8GB RAM, 256GB, SM-A556E'), extractModel('Galaxy SM-A556E 256GB')), 'code');
+  assert.equal(sameModel(en, extractModel('Samsung Galaxy A55 5G 128GB 8GB RAM')), false);              // مساحة تانية
+  assert.equal(sameModel(en, extractModel('Samsung Galaxy A55 5G 256GB 12GB RAM')), false);             // رامات تانية
+  assert.equal(sameModel(extractModel('iPhone 15 256GB'), extractModel('ابل ايفون 15 برو 256 جيجا')), false);   // برو ≠ العادي
+  assert.equal(sameModel(extractModel('Galaxy A15 5G 128GB'), extractModel('Galaxy A15 128GB')), false);        // 5G ≠ 4G
+  assert.equal(sameModel(extractModel('ايفون 15 برو ماكس 256 جيجا'), extractModel('Apple iPhone 15 Pro Max 256GB Natural Titanium')), 'name');
+  assert.equal(extractModel('Oppo Reno 11 F 5G 256GB').k, undefined);     // حرف مش معروف بعد الرقم = منطلّعش اسم
+  assert.equal(extractModel('جراب ايفون 15 برو ماكس 256').k, undefined);   // إكسسوار
+  assert.equal(extractModel('iPhone 15 Pro Max').k, undefined);            // من غير مساحة
+  assert.equal(extractModel('Galaxy Tab S9 128GB').k, undefined);          // تابلت
+});
+
+test('سعر الكيلو واللتر والحتة', () => {
+  assert.deepEqual(unitInfo('زيت عباد الشمس كريستال 1.6 لتر'), { k: 'l', q: 1.6 });
+  assert.deepEqual(unitInfo('نسكافيه كلاسيك 200 جم × 2'), { k: 'kg', q: 0.4 });
+  assert.deepEqual(unitInfo('Nescafe Gold 190g Pack of 3'), { k: 'kg', q: 0.57 });
+  assert.deepEqual(unitInfo('مياه 6 × 1.5 لتر'), { k: 'l', q: 9 });
+  assert.deepEqual(unitInfo('Pampers Baby Dry Size 4, 64 Diapers'), { k: 'pc', q: 64 });
+  assert.deepEqual(unitInfo('Lipton Yellow Label Tea 100 Bags x 2g'), { k: 'pc', q: 100 });   // وزن الفتلة مش وزن العلبة
+  assert.deepEqual(unitInfo('Fairy 650 ml'), { k: 'l', q: 0.65 });
+  assert.equal(unitInfo('سماعة سوني WH-1000XM5'), null);
+});
+
+test('الدرجة من 10', () => {
+  // خصم حقيقي 30% (5) + أرخص سعر في الشهر (1) + بايع موثوق (1) + تقييم عالي (0.5) + 1 = 8.5
+  assert.equal(scoreOf({ hasHistory: true, realDisc: 0.3, lowest: true, trusted: true, rating: 4.6, count: 900 }), 8.5);
+  // جديد علينا بس أرخص من موقع تاني بـ 12% (0.5 + 2) والبايع موثوق (1) + 1 = 4.5
+  assert.equal(scoreOf({ hasHistory: false, peerGap: 0.12, trusted: true, rating: 4.2 }), 4.5);
+  // خصم الموقع بس ومبالغ فيه وتقييم واطي
+  assert.equal(scoreOf({ hasHistory: true, realDisc: 0.03, shownDisc: 0.4, inflated: true, rating: 3.8 }), 1);
+  assert.equal(scoreOf({ hasHistory: true, realDisc: 0.9, lowest: true, peerGap: 0.5, trusted: true, rating: 5, count: 100 }), 10);
+  assert.equal(run({ price: 850 }, H1).score, 5);   // 19% (3.17) + أرخص سعر (1) + تقييم 4.6 من غير عدد = 5.17 → 5
+});
+
+test('البحث بالاسم', () => {
+  assert.ok(matchesQuery('Apple iPhone 15 Pro Max 256GB', 'ايفون 15'));
+  assert.ok(matchesQuery('ابل ايفون 15 برو 128 جيجا', 'iphone 15 pro'));
+  assert.equal(matchesQuery('Apple iPhone 16 Pro 256GB', 'ايفون 15'), false);
+  assert.equal(matchesQuery('Apple iPhone 15 Pro', 'ايفون 1'), false);
 });
 
 test('اليوم بتوقيت القاهرة', () => {

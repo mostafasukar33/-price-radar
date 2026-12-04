@@ -78,7 +78,7 @@ for (let i = 0; ; i++) {
 }
 
 const run = (path, body) => fetch(BASE + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Secret ' + RUN_SECRET, 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then(r => r.json());
-const app = (path, body, key = APP_KEY) => fetch(BASE + path + '?k=' + key, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then(async r => ({ status: r.status, ...(await r.json()) }));
+const app = (path, body, key = APP_KEY) => fetch(BASE + path + (path.includes('?') ? '&' : '?') + 'k=' + key, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then(async r => ({ status: r.status, ...(await r.json()) }));
 const step = (name, fn) => fn().then(() => console.log('✔', name), e => { console.log('✘', name, '\n', e); console.log(wlog.slice(-3000)); stop(); process.exit(1); });
 
 // الأمان
@@ -147,7 +147,8 @@ const at = (day, hourCairo = 12, min = 0) => DAY0 + day * 864e5 + (hourCairo - 1
 const O = (pid, site, title, price, extra = {}) => ({ pid, site, cat: 'audio', q: 'سماعات سوني', title, url: `https://www.${site === 'amazon' ? 'amazon.eg/dp/' + pid.split(':')[1] : 'noon.com/egypt-ar/x/' + pid.split(':')[1] + '/p/'}`, image: 'https://m.media-amazon.com/images/I/61+btxzpfDL._AC_SL1500_.jpg', price, was: null, rating: 4.6, count: 1200, inStock: true, trusted: null, ...extra });
 const report = (now, obs, extra = {}) => run('/api/run/report', { now, startedAt: now - 90e3, finishedAt: now, jobs: [{ cat: 'audio', q: 'سماعات سوني' }], status: { amazon: { ok: true, pages: 1, items: obs.length }, noon: { ok: true, pages: 1, items: 1 }, jumia: { ok: false, pages: 0, items: 0, reason: 'الموقع منع (HTTP 403)' } }, obs, watch: [], ...extra });
 
-await step('5 أيام أسعار عادية: مفيش لقطات ولا إشعارات (نون بس ✅ لأنه أرخص موقع لنفس السماعة)', async () => {
+await step('5 أيام أسعار عادية: مفيش لقطات ولا إشعارات (نون بس ✅ لأنه أرخص موقع لنفس السماعة)، وإشعار «اتحدّثت» مرة واحدة', async () => {
+  const s0 = (await app('/api/app')).settings; s0.notify.digest = false; await app('/api/settings', s0);   // إشعار الصبح ليه تجربة لوحده
   const n0 = got.length;
   for (let d = 0; d < 5; d++) {
     const r = await report(at(d), [
@@ -158,7 +159,8 @@ await step('5 أيام أسعار عادية: مفيش لقطات ولا إشع�
     ]);
     assert.deepEqual({ hot: r.hot, good: r.good, ign: r.ign }, { hot: 0, good: 1, ign: 0 }, 'يوم ' + d + ': ' + JSON.stringify(r));
   }
-  assert.equal(got.length, n0);
+  assert.deepEqual(got.slice(n0).map(m => m.title), ['🆕 رادار العروض اتحدّث']);
+  assert.ok(got.at(-1).url.endsWith('/?k=' + APP_KEY));
 });
 
 let watchId;
@@ -306,6 +308,122 @@ await step('المنبّه: مفتاح GitHub بيتحفظ ومبيرجعش، و
   assert.equal((await app('/api/alarm', { token: GOOD_TOKEN })).alarm.url, r.alarm.url);
   assert.equal((await app('/api/alarm/delete', {})).alarm.on, false);
   assert.equal((await tick(r.alarm.url.split('t=')[1])).status, 401);
+});
+
+// ---------- الجديد: الدرجة، الموبايلات بالاسم، الرسمة، سعر الكيلو، التتبع بالاسم، الذوق، إشعار الصبح، التنبيهات ----------
+const P = (pid, site, title, price, extra = {}) => O(pid, site, title, price, { cat: 'phones', q: 'موبايل سامسونج جالاكسي', trusted: true, ...extra });
+const phones = [
+  P('amazon:BA55', 'amazon', 'Samsung Galaxy A55 5G, 8GB RAM, 256GB, Awesome Navy', 20000),
+  P('noon:NA55', 'noon', 'سامسونج جالاكسي A55 5G رام 8 جيجا 256 جيجا، كحلي', 17500),
+  P('amazon:BA35', 'amazon', 'Samsung Galaxy A35 5G 8GB RAM 256GB', 15000),
+  P('noon:NA35', 'noon', 'سامسونج جالاكسي A35 5G رام 8 جيجا 256 جيجا', 13000),
+  P('amazon:BA25', 'amazon', 'Samsung Galaxy A25 5G 8GB RAM 256GB', 11000),
+  P('noon:NA25', 'noon', 'سامسونج جالاكسي A25 5G رام 8 جيجا 256 جيجا', 9800),
+  P('amazon:BA16', 'amazon', 'Samsung Galaxy A16 5G 256GB', 15000),   // أغلى من نون بأكتر من 60%: غالباً موبايل تاني، مفيش مقارنة
+  P('noon:NA16', 'noon', 'سامسونج جالاكسي A16 5G 256 جيجا', 8000),
+];
+const phoneJobs = { jobs: [{ cat: 'phones', q: 'موبايل سامسونج جالاكسي' }] };
+
+await step('الموبايلات بالاسم بين المواقع (من غير كود موديل)، والدرجة من 10، والرسمة', async () => {
+  const n0 = got.length;
+  await report(at(7, 12), phones, phoneJobs);
+  const r = await report(at(8, 12), phones.map(o => ({ ...o })), phoneJobs);
+  const A = await app('/api/app');
+  const a55 = A.items.find(i => i.pid === 'noon:NA55');
+  assert.equal(a55.v, 'hot');                                          // أرخص من أمازون بـ 12.5% والبايع موثوق
+  assert.ok(a55.why.includes('✔ أرخص من أمازون بـ 2,500 ج'));
+  assert.deepEqual(a55.others, [{ s: 'amazon', p: 20000, u: 'https://www.amazon.eg/dp/BA55' }]);
+  assert.equal(a55.score, 5);                                          // 1 + أرخص بـ 12.5% (0.5 + 2.08) + موثوق (1) + تقييم (0.5) = 5.08 → 5
+  assert.equal(A.items.find(i => i.pid === 'noon:NA16'), undefined);   // A16 بـ 8000 قصاد 15000: مش نفس الموبايل
+  assert.equal(r.hot, 3);
+  assert.ok(got.slice(n0).some(m => m.title === '🔥 3 عروض جديدة' || m.title === '🔥 لقطة — تستاهل'));
+  // الرسمة: أقل سعر في كل يوم
+  const I = await app('/api/item?pid=noon%3ANA55&now=' + at(8, 12));
+  assert.equal(I.ok, true); assert.deepEqual(I.h.map(x => x[1]), [17500, 17500]); assert.equal(I.today - I.h[0][0], 1);
+  assert.equal((await app('/api/item?pid=noon%3ANA55', null, GUEST_KEY)).ok, true);   // الضيف بيشوف الرسمة
+  assert.equal((await app('/api/item?pid=nothing')).ok, false);
+});
+
+await step('سعر الكيلو واللتر: أرخص لتر في «زيت طعام» بجد', async () => {
+  const G = (pid, title, price) => O(pid, 'noon', title, price, { cat: 'grocery', q: 'زيت طعام' });
+  await report(at(8, 12, 5), [G('noon:Z1', 'زيت عباد الشمس 1.6 لتر', 160), G('noon:Z2', 'زيت كريستال 2.2 لتر', 200), G('noon:Z3', 'زيت عافية 800 مل', 100), G('noon:Z4', 'زيت ذرة', 70)], { jobs: [{ cat: 'grocery', q: 'زيت طعام' }] });
+  const U = (await app('/api/app')).units.find(g => g.q === 'زيت طعام');
+  assert.equal(U.k, 'l'); assert.equal(U.n, 3);
+  assert.deepEqual(U.list.map(x => [x.pid, x.up]), [['noon:Z2', 91], ['noon:Z1', 100], ['noon:Z3', 125]]);
+});
+
+let qid;
+await step('تتبع بالاسم: بندوّر عليه في كل لفّة وبيجي إشعار أول ما يوصل للسعر', async () => {
+  assert.equal((await app('/api/watch', { q: ' ', target: 5 })).ok, false);
+  const w = await app('/api/watch', { q: 'جالاكسي A55', target: 18000 });
+  assert.equal(w.ok, true); qid = w.watch.find(x => x.q).id;
+  const p = await run('/api/run/plan?sites=amazon,noon,jumia,btech,carrefour');
+  assert.ok(p.jobs.some(j => j.cat === 'want' && j.q === 'جالاكسي A55'));
+  assert.ok(p.watch.every(x => x.url));                                 // المتابعة بالاسم مبتتطلبش كصفحة منتج
+  const n0 = got.length;
+  await report(at(8, 13), [
+    O('noon:NA55', 'noon', 'سامسونج جالاكسي A55 5G رام 8 جيجا 256 جيجا، كحلي', 17500, { cat: 'want', q: 'جالاكسي A55', trusted: true }),
+    O('noon:CASE', 'noon', 'جراب سامسونج جالاكسي A55 شفاف', 150, { cat: 'want', q: 'جالاكسي A55' }),
+  ], { jobs: [{ cat: 'want', q: 'جالاكسي A55' }] });
+  const x = (await app('/api/app')).watch.find(y => y.id === qid);
+  assert.deepEqual([x.price, x.site, x.n], [17500, 'noon', 1]);         // الجراب مش محسوب
+  assert.ok(got.slice(n0).some(m => m.title === '👁 لقينا «جالاكسي A55» بالسعر اللي عاوزه'));
+  const n1 = got.length;
+  await report(at(8, 14), [O('noon:NA55', 'noon', 'سامسونج جالاكسي A55 5G رام 8 جيجا 256 جيجا، كحلي', 17500, { cat: 'want', q: 'جالاكسي A55', trusted: true })], { jobs: [{ cat: 'want', q: 'جالاكسي A55' }] });
+  assert.equal(got.slice(n1).filter(m => m.title.startsWith('👁')).length, 0);   // مفيش إشعار مكرر
+  assert.equal((await app('/api/watch/delete', { id: qid })).ok, true);
+});
+
+await step('ذوقك: «مش مهتم» بيخفي المنتج، وكل 3 من نفس القسم بينزّلوا درجته', async () => {
+  assert.equal((await app('/api/taste', { pid: 'noon:NA55', act: 'hide' }, GUEST_KEY)).status, 403);
+  for (const pid of ['noon:NA55', 'noon:NA35', 'noon:NA25']) { const h = await app('/api/taste', { pid, act: 'hide' }); assert.equal(h.ok, true, pid + ' ' + JSON.stringify(h)); }
+  let A = await app('/api/app');
+  assert.deepEqual(A.taste, { hidden: 3, adj: { phones: -1 } });
+  assert.deepEqual(A.items.find(i => i.pid === 'noon:NA55') && [A.items.find(i => i.pid === 'noon:NA55').v, A.items.find(i => i.pid === 'noon:NA55').reason], ['ign', 'انت طنّشته']);
+  // لفّة جديدة: المتطنّش بيفضل متطنّش ومبيجيش عليه إشعار
+  const n0 = got.length;
+  await report(at(8, 15), phones.map(o => o.site === 'noon' ? { ...o, price: o.price - 300 } : o), phoneJobs);
+  assert.equal(got.slice(n0).filter(m => /A55|A35|A25|عروض جديدة|لقطة/.test(m.title + m.body)).length, 0);
+  assert.equal((await app('/api/taste', { pid: 'noon:NA25', act: 'unhide' })).taste.adj.phones, undefined);   // 2 بس = مفيش تقليل
+  A = await app('/api/app');
+  const a25 = A.items.find(i => i.pid === 'noon:NA25');
+  assert.equal(a25.v, 'hot'); assert.equal(a25.sc, a25.score);
+  assert.deepEqual((await app('/api/taste', { act: 'reset' })).taste, { hidden: 0, adj: {} });
+});
+
+await step('☀️ إشعار الصبح: أحسن 5 عروض مرة واحدة في اليوم (الساعة 9 أو بعدها)', async () => {
+  const s = (await app('/api/app')).settings; s.notify.digest = true; await app('/api/settings', s);
+  let n0 = got.length;
+  await report(at(9, 8, 30), phones, phoneJobs);
+  assert.equal(got.slice(n0).filter(m => m.title.startsWith('☀️ أحسن')).length, 0);   // لسه قبل 9
+  await report(at(9, 9, 10), phones, phoneJobs);
+  const d = got.slice(n0).filter(m => m.title.startsWith('☀️ أحسن'));
+  assert.equal(d.length, 1); assert.match(d[0].body, /• .+ — [\d,]+ ج \([\d.]+\/10\)/); assert.ok(d[0].url.endsWith('/?k=' + APP_KEY));
+  n0 = got.length;
+  await report(at(9, 12), phones, phoneJobs);
+  assert.equal(got.slice(n0).filter(m => m.title.startsWith('☀️')).length, 0);
+});
+
+await step('🛎️ التنبيهات: موقع بقاله 6 ساعات مقفول، واللفّات واقفة (مرة واحدة بس)', async () => {
+  const st = (noonOk) => ({ status: { amazon: { ok: true, pages: 1, items: 1 }, noon: noonOk ? { ok: true, pages: 1, items: 5 } : { ok: false, pages: 0, items: 0, reason: 'الموقع منع (HTTP 503)' } } });
+  await report(at(10, 9), [], st(true));
+  let n0 = got.length;
+  await report(at(10, 13), [], st(false));
+  assert.equal(got.slice(n0).filter(m => m.title.includes('نون مقفول')).length, 0);    // 4 ساعات بس
+  await report(at(10, 16), [], st(false));
+  assert.deepEqual(got.slice(n0).filter(m => m.title.includes('نون مقفول')).map(m => m.title), ['⚠ نون مقفول بقاله 7 ساعات']);
+  n0 = got.length;
+  await report(at(10, 17), [], st(false));
+  assert.equal(got.slice(n0).filter(m => m.title.includes('مقفول')).length, 0);
+  // اللفّات واقفة: المنبّه بيلاحظ إن مفيش أسعار وصلت من ساعتين ونص
+  const r = await app('/api/alarm', { token: GOOD_TOKEN }), t = r.alarm.url.split('t=')[1];
+  n0 = got.length;
+  await fetch(BASE + '/api/tick?t=' + t + '&now=' + at(10, 18));
+  assert.equal(got.slice(n0).filter(m => m.title === '⏸️ اللفّات واقفة').length, 0);
+  await fetch(BASE + '/api/tick?t=' + t + '&now=' + at(10, 20));
+  await fetch(BASE + '/api/tick?t=' + t + '&now=' + at(10, 20, 10));
+  assert.equal(got.slice(n0).filter(m => m.title === '⏸️ اللفّات واقفة').length, 1);
+  await app('/api/alarm/delete', {});
 });
 
 console.log('\nكل التجارب نجحت ✔');
