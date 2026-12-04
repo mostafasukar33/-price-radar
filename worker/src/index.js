@@ -366,7 +366,7 @@ export class Radar extends DurableObject {
     }));
     const units = Object.entries(K.units || {}).filter(() => settings.cats.grocery.on).sort((a, b) => b[1].at - a[1].at).map(([q, g]) => ({ q, ...g, list: g.list.filter(x => settings.sites[x.site] && !hidden[x.pid]) })).filter(g => g.list.length);
     const tasteSum = full ? { hidden: Object.keys(hidden).length, adj: Object.fromEntries(Object.keys(taste.c || {}).map(c => [c, tasteAdj(taste, c)]).filter(([, a]) => a)) } : null;
-    return { now, settings, items, stats, lastRun: state.lastRun || null, sites, alarm: this.alarmInfo(origin, full), watch: (K.watch || []).filter(w => w.q || SITE_NAMES[w.site]), tracked, subs: (K.subs || []).length, queued: (state.queue || []).length, units, taste: tasteSum };
+    return { now, settings, items, stats, lastRun: state.lastRun || null, sites, alarm: this.alarmInfo(origin, full), watch: (K.watch || []).filter(w => w.q || SITE_NAMES[w.site]), tracked, subs: (K.subs || []).length, subsGuest: (K.subs || []).filter(x => x.g).length, queued: (state.queue || []).length, units, taste: tasteSum };
   }
   // تفاصيل منتج: تاريخ سعره (أقل سعر في كل يوم) علشان الرسمة
   item(pid, now = Date.now()) {
