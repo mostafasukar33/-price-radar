@@ -70,3 +70,15 @@ export function trustedSeller(p) {
   const s = (p.seller || '').toLowerCase();
   return /amazon|أمازون/.test(s);
 }
+
+// للتجربة بس (DRY): فين كلمة Prime في الصفحة وفي أول كارت
+export async function debugPage(page) {
+  return page.evaluate(() => {
+    const html = document.documentElement.outerHTML, hits = [];
+    const re = /prime|برايم|FREE delivery|توصيل مجاني|Fulfilled|بواسطة أمازون/gi; let m;
+    while ((m = re.exec(html)) && hits.length < 14) hits.push(html.slice(Math.max(0, m.index - 160), m.index + 120).replace(/\s+/g, ' '));
+    const c = document.querySelector('div[data-component-type="s-search-result"][data-asin]');
+    const t = c ? c.innerText.replace(/\s+/g, ' ').slice(0, 600) : '';
+    return { len: html.length, hits, card: t };
+  });
+}

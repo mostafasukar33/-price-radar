@@ -170,7 +170,7 @@ for (const [k, v] of Object.entries(status)) console.log(`::notice title=${k}::$
 if (DRY) {
   for (const o of obs.slice(0, 40)) console.log(JSON.stringify(o));
   const by = s => obs.filter(o => o.site === s);
-  for (const d of DEBUG.slice(0, 2)) { for (const h of d.sample) console.log(`--- كارت ${d.sid}:\n` + h.slice(0, 5000)); if (d.extra) console.log(`--- صفحة ${d.sid}:\n` + JSON.stringify(d.extra).slice(0, 6000)); }
+  for (const d of DEBUG.filter((d, i) => i < 2 || /^amazon/.test(d.sid)).slice(0, 3)) { for (const h of d.sample) console.log(`--- كارت ${d.sid}:\n` + h.slice(0, 5000)); if (d.extra) console.log(`--- صفحة ${d.sid}:\n` + JSON.stringify(d.extra).slice(0, 6000)); }
   for (const s of Object.keys(status)) { const L = by(s); console.log(`::notice title=${s}-fields::سعر ${L.length} | مشطوب ${L.filter(o => o.was).length} | صورة ${L.filter(o => o.image).length} | تقييم ${L.filter(o => o.rating).length} | عدد تقييمات ${L.filter(o => o.count).length} | Prime ${L.filter(o => o.prime).length}`); }
 } else {
   const res = await api('/api/run/report', report);
