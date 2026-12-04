@@ -238,31 +238,91 @@ function renderDeals() {
 }
 
 // ---------- صفحة المنتج: الرسمة والأسعار في المواقع التانية ----------
-// رسمة أقل سعر في كل يوم (آخر 30 يوم)، وخط متقطع للمتوسط. الزمن من الشمال لليمين زي أي رسمة
+// رسمة أقل سعر في كل يوم (آخر 30 يوم): خطوط أسعار على اليمين، وتاريخ تحت الأيام، وخط متقطع للمتوسط.
+// لمس أي حتة في الرسمة بيكتب سعر اليوم ده فوقها. الزمن من الشمال لليمين زي أي رسمة
+const dayDate = (d, o) => new Date(d * 864e5).toLocaleDateString('ar-EG-u-nu-latn', { timeZone: 'UTC', ...o });
+const dayName = (d, today) => d === today ? 'النهارده' : d === today - 1 ? 'امبارح' : dayDate(d, { weekday: 'long', day: 'numeric', month: 'long' });
+const niceStep = r => { const p = 10 ** Math.floor(Math.log10(r)), m = r / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; };
+let chartPts = [];   // مكان كل يوم في الرسمة (للّمس)
 function chart(h, today, S) {
-  if (!h || h.length < 2) return `<div class="nochart">📊 لسه بنجمع سعره${h && h.length ? ' (شفناه يوم واحد)' : ''}. الرسمة بتظهر من تاني يوم.</div>`;
-  const W = 340, H = 150, L = 8, R = 8, T = 16, B = 22;
-  const d0 = Math.min(h[0][0], today - 7), ps = h.map(x => x[1]), avg = S && S.n >= 2 ? S.avg : null;
+  if (!h || !h.length) return `<div class="nochart">📊 لسه بنجمع سعره. الرسمة بتظهر من تاني يوم.</div>`;
+  if (h.length === 1) return `<div class="nochart">📊 شفناه ${h[0][0] === today ? 'النهارده' : dayName(h[0][0], today)} بس، فالرسمة هتبدأ تظهر من بكره.</div>`;
+  const W = 360, H = 230, L = 10, R = 54, T = 14, B = 40;
+  const last = h[h.length - 1], d1 = Math.max(today, last[0]), d0 = Math.min(h[0][0], d1 - 1);
+  const ps = h.map(x => x[1]), avg = S && S.n >= 2 ? S.avg : null;
   let lo = Math.min(...ps, avg ?? Infinity), hi = Math.max(...ps, avg ?? -Infinity);
-  const pad = Math.max((hi - lo) * 0.22, hi * 0.03); lo -= pad; hi += pad * 0.6;   // مسافة تحت وفوق علشان أقل سعر ميبانش كأنه صفر
-  const x = d => L + (d - d0) / Math.max(1, today - d0) * (W - L - R), y = p => T + (hi - p) / (hi - lo) * (H - T - B);
-  // خطوة لكل يوم (السعر بيفضل زي ما هو لحد ما يتغير)
-  let path = `M${x(h[0][0]).toFixed(1)},${y(h[0][1]).toFixed(1)}`;
-  for (let i = 1; i < h.length; i++) path += `H${x(h[i][0]).toFixed(1)}V${y(h[i][1]).toFixed(1)}`;
-  const last = h[h.length - 1], end = x(Math.max(last[0], today));
-  path += `H${end.toFixed(1)}`;
-  const minI = ps.indexOf(Math.min(...ps)), base = H - B;
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="رسمة سعره في آخر ${today - d0} يوم">
-    <path d="${path}V${base}H${x(h[0][0]).toFixed(1)}Z" class="area"/>
-    ${avg ? `<line x1="${L}" x2="${W - R}" y1="${y(avg).toFixed(1)}" y2="${y(avg).toFixed(1)}" class="avg"/><text x="${L + 2}" y="${(y(avg) - 4).toFixed(1)}" class="lbl" text-anchor="start">المتوسط ${fmt(avg)}</text>` : ''}
+  // السعر ثابت أو الفرق صغير: نوسّع علشان الخط ميلزقش في الحرف
+  if (hi - lo < hi * 0.08) { const m = (hi + lo) / 2; lo = m * 0.94; hi = m * 1.06; }
+  const step = niceStep((hi - lo) / 3);
+  lo = Math.floor((lo - (hi - lo) * 0.08) / step) * step; hi = Math.ceil((hi + (hi - lo) * 0.05) / step) * step;
+  const x = d => L + (d - d0) / (d1 - d0) * (W - L - R), y = p => T + (hi - p) / (hi - lo) * (H - T - B);
+  const base = H - B;
+  let grid = '';
+  for (let v = lo; v <= hi + 1e-6; v += step) grid += `<line x1="${L}" x2="${W - R + 4}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="grid"/><text x="${W - R + 8}" y="${(y(v) + 4).toFixed(1)}" class="lbl">${fmt(v)}</text>`;
+  // تواريخ تحت: كل يوم لو الأيام قليلة، وإلا 4 تواريخ متوزعة
+  const span = d1 - d0, ticks = span <= 6 ? Array.from({ length: span + 1 }, (_, i) => d0 + i) : [0, 1, 2, 3].map(i => Math.round(d0 + span * i / 3));
+  const tick = d => d === today ? 'النهارده' : d === today - 1 && span <= 6 ? 'امبارح' : span <= 6 ? dayDate(d, { weekday: 'short' }) : dayDate(d, { day: 'numeric', month: 'short' });
+  const xl = ticks.map((d, i) => `<text x="${x(d).toFixed(1)}" y="${H - 18}" class="lbl" text-anchor="${i === 0 ? 'start' : i === ticks.length - 1 ? 'end' : 'middle'}">${tick(d)}</text>${span <= 6 ? `<text x="${x(d).toFixed(1)}" y="${H - 4}" class="lbl dim" text-anchor="${i === 0 ? 'start' : i === ticks.length - 1 ? 'end' : 'middle'}">${span <= 3 ? dayDate(d, { day: 'numeric', month: 'short' }) : dayDate(d, { day: 'numeric', month: 'numeric' })}</text>` : ''}`).join('');
+  // الخط: السعر بيفضل زي ما هو لحد ما يتغيّر، ولحد النهارده
+  const pts = chartPts = h.map(([d, p]) => [x(d), y(p)]);
+  let path = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) path += `H${pts[i][0].toFixed(1)}V${pts[i][1].toFixed(1)}`;
+  const xe = x(d1); if (xe > pts[pts.length - 1][0]) path += `H${xe.toFixed(1)}`;
+  const minI = ps.lastIndexOf(Math.min(...ps)), lx = xe, ly = y(last[1]);
+  const showMin = minI !== h.length - 1 && Math.min(...ps) < last[1] && Math.abs(pts[minI][0] - lx) > 50;
+  return `<div class="readout" id="readout"></div>
+  <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="رسمة سعره من ${span} يوم">
+    ${grid}${xl}
+    <path d="${path}V${base}H${pts[0][0].toFixed(1)}Z" class="area"/>
+    ${avg ? `<line x1="${L}" x2="${W - R}" y1="${y(avg).toFixed(1)}" y2="${y(avg).toFixed(1)}" class="avg"/><text x="${L + 2}" y="${(y(avg) - 5).toFixed(1)}" class="lbl avgl">متوسط الشهر ${fmt(avg)}</text>` : ''}
     <path d="${path}" class="line"/>
-    <circle cx="${x(h[minI][0]).toFixed(1)}" cy="${y(h[minI][1]).toFixed(1)}" r="3.5" class="dot lo"/>
-    <circle cx="${end.toFixed(1)}" cy="${y(last[1]).toFixed(1)}" r="4.5" class="dot"/>
-    <text x="${(end - 8).toFixed(1)}" y="${(y(last[1]) + (y(last[1]) > H - B - 16 ? -9 : 15)).toFixed(1)}" class="lbl now" text-anchor="end">${fmt(last[1])}</text>
-    ${minI !== h.length - 1 ? `<text x="${Math.max(L + 30, x(h[minI][0])).toFixed(1)}" y="${(y(h[minI][1]) + 15).toFixed(1)}" class="lbl lo" text-anchor="middle">${fmt(h[minI][1])}</text>` : ''}
-    <text x="${W - R}" y="${H - 6}" class="lbl" text-anchor="end">النهارده</text>
-    <text x="${L}" y="${H - 6}" class="lbl" text-anchor="start">من ${today - d0 <= 10 ? (today - d0) + ' أيام' : (today - d0) + ' يوم'}</text>
+    ${h.length <= 31 ? pts.map(([px, py], i) => i === h.length - 1 ? '' : `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3" class="dot sm"/>`).join('') : ''}
+    ${showMin ? `<circle cx="${pts[minI][0].toFixed(1)}" cy="${pts[minI][1].toFixed(1)}" r="4.5" class="dot lo"/><text x="${pts[minI][0].toFixed(1)}" y="${(pts[minI][1] + 18).toFixed(1)}" class="lbl lo" text-anchor="middle">أقل ${fmt(ps[minI])}</text>` : ''}
+    <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="6" class="dot"/>
+    <line id="cur" x1="0" x2="0" y1="${T}" y2="${base}" class="cursor" visibility="hidden"/><circle id="curDot" r="5.5" class="dot hl" visibility="hidden"/>
+    <rect x="0" y="0" width="${W}" height="${H}" fill="transparent" id="touch"/>
   </svg>`;
+}
+// ملخص بكلام: السعر عمل إيه
+function trend(h, today) {
+  const ps = h.map(x => x[1]), now = ps[ps.length - 1], days = today - h[0][0] + 1;
+  const hiI = ps.lastIndexOf(Math.max(...ps)), mn = Math.min(...ps);
+  const since = (() => { let i = ps.length - 1; while (i > 0 && ps[i - 1] === now) i--; return today - h[i][0]; })();
+  if (Math.max(...ps) === mn) return `السعر ثابت على <b>${fmt(now)} ج</b> من ${days <= 1 ? 'النهارده' : days === 2 ? 'يومين' : days + ' أيام'} (من أول ما بدأنا نتابعه)`;
+  const parts = [];
+  if (now < ps[hiI]) parts.push(`نزل <b>${Math.round((ps[hiI] - now) / ps[hiI] * 100)}%</b> عن أعلى سعر شفناه (${fmt(ps[hiI])} ج ${h[hiI][0] === today - 1 ? 'امبارح' : 'يوم ' + dayDate(h[hiI][0], { weekday: 'long', day: 'numeric', month: 'long' })})`);
+  else parts.push(`ده <b>أعلى سعر</b> شفناه`);
+  parts.push(now === mn ? 'وده <b>أقل سعر</b> من أول ما بدأنا نتابعه' : `وأقل سعر كان ${fmt(mn)} ج`);
+  if (since >= 1) parts.push(`وهو على السعر ده من ${since === 1 ? 'امبارح' : since === 2 ? 'يومين' : since + ' أيام'}`);
+  return parts.join('، ');
+}
+// قايمة الأسعار يوم بيوم (الأحدث فوق)
+function dayList(h, today) {
+  const rows = h.slice().reverse().slice(0, 30).map(([d, p], i, A) => {
+    const prev = A[i + 1], ch = prev ? p - prev[1] : 0;
+    return `<div class="drow"><span>${dayName(d, today)}</span><b>${fmt(p)} ج</b><span class="${ch < 0 ? 'down' : ch > 0 ? 'up' : 'flat'}">${ch < 0 ? '▼ ' + fmt(-ch) : ch > 0 ? '▲ ' + fmt(ch) : '—'}</span></div>`;
+  }).join('');
+  return `<details class="days"><summary>📅 الأسعار يوم بيوم (${h.length} ${h.length <= 10 ? (h.length === 1 ? 'يوم' : h.length === 2 ? 'يومين' : 'أيام') : 'يوم'})</summary>${rows}</details>`;
+}
+// لمس الرسمة: أقرب يوم بيتكتب سعره فوق الرسمة
+function bindChart(h, today) {
+  const svg = $('#chartBox svg'), out = $('#readout'); if (!svg || !out) return;
+  const vb = svg.viewBox.baseVal, cur = $('#cur'), dot = $('#curDot');
+  const show = i => {
+    const [d, p] = h[i], first = h[0][1];
+    out.innerHTML = `<b>${fmt(p)} ج</b> <span>· ${dayName(d, today)}</span>${i > 0 && p !== first ? ` <span class="${p < first ? 'down' : 'up'}">${p < first ? '▼' : '▲'} ${Math.round(Math.abs(p - first) / first * 100)}% عن أول يوم</span>` : ''}`;
+  };
+  const move = e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * vb.width;
+    let i = 0; for (let k = 1; k < chartPts.length; k++) if (Math.abs(chartPts[k][0] - px) < Math.abs(chartPts[i][0] - px)) i = k;
+    const [cx, cy] = chartPts[i];
+    cur.setAttribute('x1', cx); cur.setAttribute('x2', cx); cur.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', cx); dot.setAttribute('cy', cy); dot.setAttribute('visibility', 'visible');
+    show(i);
+  };
+  const t = $('#touch');
+  t.addEventListener('pointerdown', move); t.addEventListener('pointermove', move);
+  show(h.length - 1);
 }
 let itemReq = 0;
 async function openItem(pid, fromHash) {
@@ -282,7 +342,7 @@ async function openItem(pid, fromHash) {
       ${it.unit ? `<div class="unit">${UNIT_AR[it.unit.k]} بـ ${it.unit.k === 'pc' ? it.unit.up.toFixed(2) : fmt(it.unit.up)} ج</div>` : ''}</div></div>
     ${sc ? `<div class="bigscore ${sc >= 8 ? 'hi' : sc >= 6 ? 'mid' : ''}"><b>${sc}</b><span>/10</span><div class="sub">${it.v === 'hot' ? '🔥 لقطة' : it.v === 'good' ? '✅ عرض كويس' : '🚫 ' + esc(it.reason || 'اتطنّش')}${adj < 0 ? ` · نزّلناها ${-adj} علشان بتطنّش ${esc(CAT_AR[it.cat] || 'القسم ده')} كتير` : adj > 0 ? ` · زوّدناها ${adj} علشان بتفتح ${esc(CAT_AR[it.cat] || 'القسم ده')} كتير` : ''}</div></div>` : ''}
     ${why.length ? `<div class="group whys">${why.map(w => `<div class="${w.startsWith('⚠') ? 'w' : ''}">${esc(w)}</div>`).join('')}</div>` : ''}
-    <div class="group"><h2>📈 سعره في آخر شهر</h2><div id="chartBox"><div class="nochart">بنجيب الأسعار…</div></div></div>
+    <div class="group"><h2>📈 سعره يوم بيوم</h2><div id="chartBox"><div class="nochart">بنجيب الأسعار…</div></div></div>
     ${others.length ? `<div class="group"><h2>🏪 نفس المنتج في مواقع تانية</h2>${others.map(o => `<a class="item orow" ${o.u ? `href="${esc(safeUrl(o.u))}" target="_blank" rel="noopener noreferrer"` : ''}><div class="lbl">${SITES[o.s]}<small>${o.p > it.price ? `أغلى بـ ${fmt(o.p - it.price)} ج` : o.p < it.price ? `أرخص بـ ${fmt(it.price - o.p)} ج` : 'نفس السعر'}</small></div><b>${fmt(o.p)} ج${o.u ? ' ↗' : ''}</b></a>`).join('')}</div>` : ''}
     <a class="btn" id="goSite" href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener noreferrer">افتح في ${SITES[it.site]} ↗</a>
     <button class="btn ghost" id="hideBtn" style="margin-top:8px">${hid ? '↩ رجّعه للعروض' : '🚫 مش مهتم بده'}</button>
@@ -295,7 +355,11 @@ async function openItem(pid, fromHash) {
   const r = await api('/api/item?pid=' + encodeURIComponent(pid)).catch(() => null);
   if (req !== itemReq || el.hidden) return;
   const S = r && r.S, hp = r && r.ok ? r.h.map(x => x[1]) : [];
-  $('#chartBox').innerHTML = r && r.ok ? chart(r.h, r.today, S) + (hp.length >= 2 ? `<div class="cstats"><span>أقل سعر <b>${fmt(Math.min(...hp))}</b></span>${S && S.n >= 2 ? `<span>متوسط الشهر <b>${fmt(S.avg)}</b></span>` : ''}<span>أعلى سعر <b>${fmt(Math.max(...hp))}</b></span></div>` : '') : `<div class="nochart">${esc((r && r.error) || 'مقدرناش نجيب الأسعار، جرّب تاني')}</div>`;
+  $('#chartBox').innerHTML = r && r.ok ? (hp.length ? `<p class="trend">${trend(r.h, r.today)}</p>` : '') + chart(r.h, r.today, S)
+    + (hp.length >= 2 ? `<div class="cstats"><span>أقل سعر <b>${fmt(Math.min(...hp))}</b></span>${S && S.n >= 2 ? `<span>متوسط الشهر <b>${fmt(S.avg)}</b></span>` : ''}<span>أعلى سعر <b>${fmt(Math.max(...hp))}</b></span></div>` : '')
+    + (hp.length < 4 ? `<p class="sub chint">بنسجّل أقل سعر في كل يوم، والرسمة بتوضح أكتر يوم بعد يوم.</p>` : '') + (hp.length ? dayList(r.h, r.today) : '')
+    : `<div class="nochart">${esc((r && r.error) || 'مقدرناش نجيب الأسعار، جرّب تاني')}</div>`;
+  if (r && r.ok && hp.length >= 2) bindChart(r.h, r.today);
 }
 async function hideItem(it, on) {
   if (D.guest || D.readOnly) {
