@@ -36,7 +36,8 @@ export async function extractSearch(page) {
       pid: 'amazon:' + asin, sku: asin, title, priceTxt: price, wasTxt: was,
       image: img?.getAttribute('src') || '',
       ratingTxt, countTxt: countEl?.getAttribute('aria-label') || countEl?.textContent || '',
-      prime: !!q('i[class*="a-icon-prime"], .s-prime, [aria-label*="Prime"], [aria-label*="برايم"], img[alt*="Prime"]'),
+      // صفحة البحث من غير تسجيل دخول مفيهاش شارة Prime (اتجرب 4 ديسمبر 2026)، بس «توصيل أسرع اليوم/غداً» = أمازون بيشحنه من مخازنه = نفس معنى Prime
+      prime: !!q('i[class*="a-icon-prime"], .s-prime, [aria-label*="Prime"], [aria-label*="برايم"], img[alt*="Prime"]') || /توصيل أسرع\s*(?:اليوم|غد|بكر)|fastest delivery\s*(?:today|tomorrow)/i.test(c.textContent.replace(/\s+/g, ' ')),
       sponsored, unavailable,
       url: 'https://www.amazon.eg/dp/' + asin,
     };
@@ -82,7 +83,8 @@ export async function debugPage(page) {
       for (const k of h.match(/a-icon-[a-z0-9-]+/g) || []) cls[k] = (cls[k] || 0) + 1;
       while ((m = re.exec(h)) && hits.length < 10) if (!/^a-icon-/i.test(m[0])) hits.push(h.slice(Math.max(0, m.index - 200), m.index + 120).replace(/\s+/g, ' '));
     }
+    const fast = cards.filter(c => /توصيل أسرع/.test(c.textContent)).length;
     const texts = cards.slice(1, 6).map(c => c.innerText.replace(/\s+/g, ' ').slice(-260));
-    return { cards: cards.length, cls, hits, texts };
+    return { cards: cards.length, fast, cls, hits, texts };
   });
 }
