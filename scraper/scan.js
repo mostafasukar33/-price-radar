@@ -53,6 +53,7 @@ function clean(site, cat, q, p) {
     rating: parseRating(p.ratingTxt), count: parseCount(p.countTxt),
     inStock: p.unavailable ? false : true,
     trusted: null,
+    ...(p.prime ? { prime: true } : {}),
   };
   if (site === 'noon') o.trusted = p.express ? true : null;
   else if (p.trusted != null) o.trusted = p.trusted;   // جوميا إكسبريس/المتجر الرسمي، وبي تك وكارفور لما البايع هو نفسه
@@ -168,7 +169,7 @@ if (DRY) {
   for (const o of obs.slice(0, 40)) console.log(JSON.stringify(o));
   const by = s => obs.filter(o => o.site === s);
   for (const d of DEBUG.slice(0, 2)) { for (const h of d.sample) console.log(`--- كارت ${d.sid}:\n` + h.slice(0, 5000)); if (d.extra) console.log(`--- صفحة ${d.sid}:\n` + JSON.stringify(d.extra).slice(0, 6000)); }
-  for (const s of Object.keys(status)) { const L = by(s); console.log(`::notice title=${s}-fields::سعر ${L.length} | مشطوب ${L.filter(o => o.was).length} | صورة ${L.filter(o => o.image).length} | تقييم ${L.filter(o => o.rating).length} | عدد تقييمات ${L.filter(o => o.count).length}`); }
+  for (const s of Object.keys(status)) { const L = by(s); console.log(`::notice title=${s}-fields::سعر ${L.length} | مشطوب ${L.filter(o => o.was).length} | صورة ${L.filter(o => o.image).length} | تقييم ${L.filter(o => o.rating).length} | عدد تقييمات ${L.filter(o => o.count).length} | Prime ${L.filter(o => o.prime).length}`); }
 } else {
   const res = await api('/api/run/report', report);
   console.log('الـ Worker:', JSON.stringify(res));
