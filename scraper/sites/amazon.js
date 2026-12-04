@@ -71,14 +71,18 @@ export function trustedSeller(p) {
   return /amazon|أمازون/.test(s);
 }
 
-// للتجربة بس (DRY): فين كلمة Prime في الصفحة وفي أول كارت
+// للتجربة بس (DRY): فين علامة Prime جوه كروت النتايج
 export async function debugPage(page) {
   return page.evaluate(() => {
-    const html = document.documentElement.outerHTML, hits = [];
-    const re = /prime|برايم|FREE delivery|توصيل مجاني|Fulfilled|بواسطة أمازون/gi; let m;
-    while ((m = re.exec(html)) && hits.length < 14) hits.push(html.slice(Math.max(0, m.index - 160), m.index + 120).replace(/\s+/g, ' '));
-    const c = document.querySelector('div[data-component-type="s-search-result"][data-asin]');
-    const t = c ? c.innerText.replace(/\s+/g, ' ').slice(0, 600) : '';
-    return { len: html.length, hits, card: t };
+    const cards = [...document.querySelectorAll('div[data-component-type="s-search-result"][data-asin]')], hits = [];
+    const re = /prime|برايم|بواسطة أمازون|amazon fulfilled|fulfilled|شحن من أمازون|a-icon-[a-z-]+/gi;
+    const cls = {};
+    for (const c of cards) {
+      const h = c.outerHTML; let m;
+      for (const k of h.match(/a-icon-[a-z0-9-]+/g) || []) cls[k] = (cls[k] || 0) + 1;
+      while ((m = re.exec(h)) && hits.length < 10) if (!/^a-icon-/i.test(m[0])) hits.push(h.slice(Math.max(0, m.index - 200), m.index + 120).replace(/\s+/g, ' '));
+    }
+    const texts = cards.slice(1, 6).map(c => c.innerText.replace(/\s+/g, ' ').slice(-260));
+    return { cards: cards.length, cls, hits, texts };
   });
 }
