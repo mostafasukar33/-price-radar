@@ -197,7 +197,7 @@ await step('اليوم السادس: 🔥 لقطة + خصم وهمي + عادي 
   assert.equal(L.length, 3, JSON.stringify(L));
   assert.equal(L[0].title, '🔥 لقطة — تستاهل');
   assert.match(L[0].body, /^Sony WH-1000XM5[^\n]*\n12,000 ج بدل 18,000 — أمازون\n✔ أرخص سعر من 5 أيام$/);
-  assert.equal(L[0].url, 'https://www.amazon.eg/dp/B0XM5');
+  assert.equal(L[0].url, BASE + '/?k=' + APP_KEY + '#item=' + encodeURIComponent('amazon:B0XM5'));   // الإشعار بيفتح صفحة المنتج جوه الأداة
   assert.equal(L[2].title, '👁 وصل للسعر اللي عاوزه');
 });
 

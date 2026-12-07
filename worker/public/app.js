@@ -80,10 +80,30 @@ async function load() {
   D = j; S = S || JSON.parse(JSON.stringify(j.settings));
   if (D.guest) D.items = D.items.map(it => localHid[it.pid] && it.v !== 'ign' ? { ...it, v: 'ign', reason: 'انت طنّشته', hid: 1 } : it);
   render();
-  if (location.hash.startsWith('#item=') && $('#itemSheet').hidden) openItem(decodeURIComponent(location.hash.slice(6)), true);
+  // جاي من إشعار (#item=pid أو #watch=pid): الصفحة الرئيسية تحت، وصفحة المنتج فوقها علشان «رجوع» يرجّع للأداة
+  if (/^#(item|watch)=/.test(location.hash)) { const h = location.hash; history.replaceState(null, '', location.pathname + location.search); goTo(h); }
   if (location.hash.startsWith('#search') && D.searches && $('#searchSheet').hidden) openSearch(decodeURIComponent(location.hash.slice(8)), true);
   else if (!$('#searchSheet').hidden) renderSearch();
 }
+
+// يفتح صفحة منتج من إشعار: #item=pid (عرض) أو #watch[=pid] (حاجة بتتابعها)
+function goTo(h) {
+  const m = /^#(item|watch)(?:=(.+))?$/.exec(h || '');
+  if (!m || !D) return;
+  const pid = m[2] ? decodeURIComponent(m[2]) : '';
+  if (m[1] === 'watch') { tab = 'watch'; render(); window.scrollTo({ top: 0 }); }
+  if (pid && D.items.some(x => x.pid === pid)) {
+    openItem(pid);
+  } else if (m[1] === 'item') toast('العرض ده مبقاش في القايمة، شوف العروض الجديدة', 3500);
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.onmessage = async e => {
+  const h = e.data && e.data.go; if (!h) return;
+  if (!$('#settings').hidden) closeSettings();
+  if (!$('#searchSheet').hidden) closeSearch();
+  if (!$('#itemSheet').hidden) closeItem();
+  history.replaceState(null, '', location.pathname + location.search);
+  await load(); goTo(h);
+};
 
 // ---------- الشاشة الرئيسية ----------
 const CAT_ICON = { phones: '📱', laptops: '💻', audio: '🎧', kitchen: '🍳', grocery: '🛒', appliances: '🧺', tv: '📺', beauty: '💄', fashion: '👕', gaming: '🎮', home: '🛋️', kids: '🧸', sports: '⚽', want: '🔎' };
@@ -777,5 +797,5 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
   try { await Promise.race([checkPush(), new Promise(r => setTimeout(r, 3000))]); } catch (e) {}
   await load();
   if (location.hash === '#settings' && D) openSettings();
-  else if (location.hash === '#watch') { tab = 'watch'; render(); }
+  else if (location.hash === '#watch') { history.replaceState(null, '', location.pathname + location.search); goTo('#watch'); }
 })();

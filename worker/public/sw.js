@@ -1,6 +1,6 @@
 // Service Worker: الإشعارات + تشغيل الأداة بسرعة (الصفحة من النت الأول، ولو مفيش نت من النسخة المحفوظة)
-const CACHE = 'radar-v10';
-const SHELL = ['/', '/style.css?v=13', '/app.js?v=13', '/icon-192.png'];
+const CACHE = 'radar-v11';
+const SHELL = ['/', '/style.css?v=14', '/app.js?v=14', '/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(L => Promise.all(L.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
@@ -21,9 +21,16 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || '/';
   e.waitUntil((async () => {
-    if (new URL(url, location.origin).origin === location.origin) {
+    const u = new URL(url, location.origin);
+    if (u.origin === location.origin) {
       const L = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const c of L) if ('focus' in c) { await c.navigate(url).catch(() => {}); return c.focus(); }
+      const c = L.find(x => 'focus' in x);
+      if (c) {
+        await c.focus().catch(() => {});
+        // الأداة مفتوحة: نقولها تفتح صفحة المنتج من غير ما تتحمّل من الأول
+        if (u.hash && new URL(c.url).pathname === u.pathname) return c.postMessage({ go: u.hash });
+        if (c.navigate && await c.navigate(url).then(() => true, () => false)) return;
+      }
     }
     return clients.openWindow(url);
   })());

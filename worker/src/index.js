@@ -298,7 +298,7 @@ export class Radar extends DurableObject {
       const top = Object.entries(ps).sort((a, b) => a[1].p - b[1].p).slice(0, 12);
       const [bpid, b] = top[0];
       const best = { price: b.p, url: b.u, site: b.s, title: b.t, image: b.i, pid: bpid };
-      Object.assign(x, { ps: Object.fromEntries(top), checked: now, err: null, price: best.price, at: now, title: x.m ? x.title : best.title, url: best.url, site: best.site, image: best.image || x.image || null, n: L.length, inStock: true, lvl: info[best.pid]?.level || x.lvl || null, ...(x.m ? { sites: [...new Set(top.map(e => e[1].s))] } : {}) });
+      Object.assign(x, { ps: Object.fromEntries(top), checked: now, err: null, price: best.price, at: now, title: x.m ? x.title : best.title, url: best.url, site: best.site, image: best.image || x.image || null, n: L.length, inStock: true, bp: best.pid, lvl: info[best.pid]?.level || x.lvl || null, ...(x.m ? { sites: [...new Set(top.map(e => e[1].s))] } : {}) });
       if (x.p0 == null) x.p0 = best.price;
       x.low = x.low ? Math.min(x.low, best.price) : best.price;
       watchChanged = true;
@@ -326,9 +326,9 @@ export class Radar extends DurableObject {
     const dealMsg = it => ({
       title: it.v === 'hot' ? '🔥 لقطة — تستاهل' : '✅ عرض كويس',
       body: `${short(it.title, 70)}\n${fmt(it.price)} ج${it.was ? ` بدل ${fmt(it.was)}` : ''} — ${SITE_NAMES[it.site]}\n${(it.why.find(w => w.startsWith('✔')) || '')}`,
-      url: it.url, tag: it.pid, image: it.image,
+      app: origin, hash: '#item=' + encodeURIComponent(it.pid), tag: it.pid, image: it.image,   // بيفتح صفحة المنتج جوه الأداة
     });
-    const watchMsg = x => ({ title: x.q ? `👁 لقينا «${short(x.q, 30)}» بالسعر اللي عاوزه` : '👁 وصل للسعر اللي عاوزه', body: `${short(x.title || 'منتج بتابعه', 70)}\n${fmt(x.price)} ج (كنت عاوزه ${fmt(x.target)} ج) — ${SITE_NAMES[x.site]}`, url: x.url, tag: 'w' + x.id, image: x.image });
+    const watchMsg = x => ({ title: x.q ? `👁 لقينا «${short(x.q, 30)}» بالسعر اللي عاوزه` : '👁 وصل للسعر اللي عاوزه', body: `${short(x.title || 'منتج بتابعه', 70)}\n${fmt(x.price)} ج (كنت عاوزه ${fmt(x.target)} ج) — ${SITE_NAMES[x.site]}`, app: origin, hash: '#watch' + (x.bp ? '=' + encodeURIComponent(x.bp) : ''), tag: 'w' + x.id, image: x.image });
     const items = [...toSend.sort((a, b) => (b.v === 'hot') - (a.v === 'hot') || (b.real || 0) - (a.real || 0)).map(dealMsg), ...(settings.notify.watch ? watchHits.map(watchMsg) : [])];
     const quiet = settings.notify.quiet && hour < 8;
     state.queue = state.queue || [];
