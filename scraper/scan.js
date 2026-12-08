@@ -6,8 +6,11 @@ import * as noon from './sites/noon.js';
 import * as jumia from './sites/jumia.js';
 import * as btech from './sites/btech.js';
 import * as carrefour from './sites/carrefour.js';
+import * as raya from './sites/raya.js';
+import * as twob from './sites/twob.js';
+import * as dream from './sites/dream.js';
 
-const SITES = { amazon, noon, jumia, btech, carrefour };
+const SITES = { amazon, noon, jumia, btech, carrefour, raya, twob, dream };
 const WORKER = process.env.WORKER || 'https://price-radar.mostafasukar33.workers.dev';
 const DRY = process.env.DRY === '1';
 const MAX_ITEMS_PER_PAGE = 30;
@@ -54,10 +57,11 @@ function clean(site, cat, q, p) {
     inStock: p.unavailable ? false : true,
     trusted: null,
     ...(p.prime ? { prime: true } : {}),
+    ...(p.seller ? { seller: String(p.seller).slice(0, 60) } : {}),   // اسم البايع (راية: راية نفسها أو المحل الشريك)
   };
   if (site === 'noon') o.trusted = p.express ? true : null;
   else if (site === 'amazon' && p.prime) o.trusted = true;   // Prime: أمازون بيشحنه ويضمن الرجوع (أعلى ثقة عند صاحب الأداة)
-  else if (p.trusted != null) o.trusted = p.trusted;   // جوميا إكسبريس/المتجر الرسمي، وبي تك وكارفور لما البايع هو نفسه
+  else if (p.trusted != null) o.trusted = p.trusted;   // جوميا إكسبريس/المتجر الرسمي، وبي تك وكارفور وراية و2B ودريم لما البايع هو نفسه
   return o;
 }
 
@@ -153,6 +157,7 @@ for (const w of plan.watch.slice(0, MAX_WATCH)) {
   const site = SITES[w.site];
   const st = status[w.site] || (status[w.site] = { ok: true, pages: 0, items: 0, missed: 0, refused: 0, reason: null, watchOnly: true });
   if (!site || tired(w.site)) { watch.push({ id: w.id, ok: false, reason: st.reason || 'الموقع مقفول' }); continue; }
+  if (!site.extractProduct) continue;   // الموقع ده مبنقراش صفحة المنتج فيه (بنتابعه من صفحات البحث)
   await politeWait();
   const g = await getPage(context, w.url, site);
   if (!g.ok) { watch.push({ id: w.id, ok: false, reason: g.reason }); if (g.blocked) { st.refused++; st.reason = g.reason; } continue; }

@@ -191,6 +191,14 @@ test('البحث بالاسم', () => {
   assert.ok(matchesQuery('ابل ايفون 15 برو 128 جيجا', 'iphone 15 pro'));
   assert.equal(matchesQuery('Apple iPhone 16 Pro 256GB', 'ايفون 15'), false);
   assert.equal(matchesQuery('Apple iPhone 15 Pro', 'ايفون 1'), false);
+  // كل محل بيكتبها بطريقته: كيلو/كجم/KG، توشيبا/Toshiba، سماعات/سماعة، تلاجة/ثلاجة، والفاصلة العربي
+  assert.ok(matchesQuery('غسالة ملابس توشيبا فوق اوتوماتيك، تحميل علوي، 8 كجم، فضي - TW-BK90S2', 'غسالة توشيبا 8 كيلو'));
+  assert.ok(matchesQuery('Toshiba Washing Machine 8 KG TW-BK90S2', 'غسالة توشيبا 8 كيلو'));
+  assert.ok(matchesQuery('غسالة توشيبا فوق اوتوماتيك 8كجم', 'غسالة توشيبا 8 كيلو'));
+  assert.equal(matchesQuery('غسالة ملابس توشيبا 8.5 كجم', 'غسالة توشيبا 8 كيلو'), false);   // 8.5 مش 8
+  assert.equal(matchesQuery('غسالة توشيبا 18 كيلو', 'غسالة توشيبا 8 كيلو'), false);
+  assert.ok(matchesQuery('سماعة اذن سوني سلكية بميكرفون - MDR-E9LP', 'سماعات سوني'));
+  assert.ok(matchesQuery('ثلاجة شارب 18 قدم', 'تلاجة شارب'));
 });
 
 test('اليوم بتوقيت القاهرة', () => {

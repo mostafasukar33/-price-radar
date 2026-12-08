@@ -18,7 +18,7 @@ const restMs = fails => fails >= 2 ? Math.min(3600e3 * 2 ** (fails - 2), 4 * 360
 const restUntil = s => s && !s.ok && s.fails >= 2 ? s.at + restMs(s.fails) : 0;
 const NAME_RATIO = 1.6;              // مطابقة الموبايل بالاسم بتترفض لو سعر واحد أغلى من التاني بأكتر من 60% (غالباً موبايل تاني)
 const UNIT_CATS = new Set(['grocery', 'beauty', 'want']);   // الأقسام اللي بنحسب فيها سعر الكيلو/اللتر/الحتة
-const ANNOUNCE = 2;                  // لما يزيد: إشعار «الأداة اتحدّثت» بيوصل لكل الموبايلات مرة واحدة (أول لفّة بين 9 الصبح و11 بالليل)
+const ANNOUNCE = 3;                  // لما يزيد: إشعار «الأداة اتحدّثت» بيوصل لكل الموبايلات مرة واحدة (أول لفّة بين 9 الصبح و11 بالليل)
 const HOME_DOWN_MS = 90 * 60e3, SITE_DOWN_MS = 6 * 3600e3, STALL_MS = 150 * 60e3;
 // ذوقك: كل 3 منتجات طنّشتها من قسم في آخر 30 يوم = درجة أقل لعروض القسم ده (لحد 3)، وكل مرة فتحت منتج منه = ربع درجة زيادة (لحد درجة)
 const tasteAdj = (taste, cat) => { const c = taste?.c?.[cat]; if (!c) return 0; return Math.round(Math.max(-3, Math.min(1, Math.min(1, (c.o || []).length * 0.25) - Math.min(3, Math.floor((c.h || []).length / 3)))) * 2) / 2; };
@@ -26,6 +26,19 @@ const clampSc = x => Math.max(1, Math.min(10, Math.round(x * 2) / 2));
 const unitPrice = (price, u) => u ? { k: u.k, up: u.k === 'pc' ? Math.round(price / u.q * 100) / 100 : Math.round(price / u.q) } : null;
 const CAT_NAMES = Object.fromEntries(CATEGORIES);
 const MAX_SEARCH = 8;                // آخر 8 حاجات دوّرت عليها
+const SEARCH_PER_SITE = 6, SEARCH_MAX_RES = 40;   // نتيجة البحث: 6 من كل موقع بالكتير، و40 في الكل
+// كود الموديل بشكل صغير جوه نتيجة البحث (علشان نجمّع نفس المنتج من كذا موقع حتى لو النتيجة جت من لفّتين)
+const packModel = m => m && (m.codes.length || m.k) ? { c: m.codes, g: m.storage, u: m.cpu, k: m.k || null, r: m.r || null, ...(m.a ? { a: 1 } : {}) } : undefined;
+// نفس المنتج في نتيجة البحث (من كذا موقع أو كذا بايع): كلهم بياخدوا نفس g (رقم أرخص واحد فيهم)
+function groupSame(res) {
+  const up = res.map((_, i) => i), root = i => up[i] === i ? i : (up[i] = root(up[i]));
+  const ms = res.map(r => r.md ? modelOf(r.md) : null);
+  for (let i = 0; i < res.length; i++) for (let j = i + 1; j < res.length; j++)
+    if (ms[i] && ms[j] && samePrice(ms[i], ms[j], res[i].p, res[j].p)) up[root(j)] = root(i);
+  const size = {};
+  res.forEach((_, i) => { size[root(i)] = (size[root(i)] || 0) + 1; });
+  return res.map((r, i) => { const { g, ...o } = r; return size[root(i)] > 1 ? { ...o, g: res[root(i)].pid } : o; });
+}
 const SEARCH_GAP_MS = 5 * 60e3;      // «دوّر دلوقتي» من GitHub: مرة كل 5 دقايق بالكتير
 const MAX_BOUGHT = 300;
 // الأقسام بالدور حسب ذوقك: القسم اللي بتفتح منه كتير بيتلف أكتر (لحد الضعف)، واللي بتطنّشه أقل (لحد الربع). نفس عدد الصفحات في كل لفّة
@@ -50,7 +63,7 @@ const img = u => { u = String(u || ''); return /^https:\/\//.test(u) && !/placeh
 // ---------- طلب الصفحات من هنا ----------
 // أمازون ونون بيقفلوا على سيرفرات GitHub، بس بيفتحوا عادي من شبكة كلاود فلير. فاللفّة بتطلب الصفحة من هنا وبتقراها هي.
 // صفحات المواقع اللي بنقرا منها بس (مش بروكسي مفتوح)، ومن غير أي تخزين.
-const PAGE_HOSTS = new Set(['www.amazon.eg', 'www.noon.com', 'www.jumia.com.eg', 'btech.com', 'www.btech.com', 'www.carrefouregypt.com']);
+const PAGE_HOSTS = new Set(['www.amazon.eg', 'www.noon.com', 'www.jumia.com.eg', 'btech.com', 'www.btech.com', 'www.carrefouregypt.com', 'dream2000.com', 'www.dream2000.com', '2b.com.eg', 'www.2b.com.eg']);
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 async function getSitePage(target) {
   let u; try { u = new URL(target); } catch (e) { return json({ ok: false, error: 'اللينك غلط' }, 400); }
@@ -154,7 +167,7 @@ export class Radar extends DurableObject {
       if ((S && S.n >= 3) || p.tr != null) summaries[pid] = { n: S?.n || 0, avg: S?.avg || 0, tr: p.tr ?? null };
     }
     const sites = Object.keys(SITE_NAMES).filter(siteOk);
-    return { jobs, sites, minDisc: settings.minDisc, summaries, watch: watch.filter(w => w.url && sites.includes(w.site)).map(w => ({ id: w.id, url: w.url, site: w.site })) };
+    return { jobs, sites, minDisc: settings.minDisc, summaries, watch: watch.filter(w => w.url && !w.q && sites.includes(w.site)).map(w => ({ id: w.id, url: w.url, site: w.site })) };
   }
 
   // ---------- نتايج اللفّة ----------
@@ -189,6 +202,7 @@ export class Radar extends DurableObject {
       for (const o of L) {
         const p = b.p[o.pid] || (b.p[o.pid] = { h: [], S: null });
         Object.assign(p, { t: o.title, u: o.url, i: o.image, s: o.site, lp: o.price, la: now, ls: today });
+        if (o.inStock === false) p.x = 1; else delete p.x;   // خلصان: مبيتحسبش «أرخص في موقع تاني»
         if (!p.m || p.mt !== o.title || p.mv !== MODEL_V) { const m = extractModel(o.title); p.m = { c: m.codes, g: m.storage, u: m.cpu, k: m.k || null, r: m.r || null, ...(m.a ? { a: 1 } : {}) }; p.mt = o.title; p.mv = MODEL_V; }
         models[o.pid] = modelOf(p.m);
         if (o.trusted === true || o.trusted === false) { p.tr = o.trusted; p.trd = today; }
@@ -202,12 +216,12 @@ export class Radar extends DurableObject {
         const p = b.p[o.pid], me = models[o.pid];
         // نفس المنتج في مواقع تانية: بكود الموديل، أو (للموبايلات) بالاسم لو السعرين قريبين من بعض (والإكسسوار عمره ما يبقى نفس الجهاز)
         const peers = me.codes.length || me.k ? prods.filter(([pid, q]) => {
-          if (pid === o.pid || q.s === o.site || !SITE_NAMES[q.s] || q.la < now - PEER_MS || !q.m) return false;
+          if (pid === o.pid || q.s === o.site || !SITE_NAMES[q.s] || q.la < now - PEER_MS || !q.m || q.x) return false;
           return samePrice(me, modelOf(q.m), o.price, q.lp);
         }).map(([, q]) => ({ site: q.s, price: q.lp, trusted: q.tr ?? null, url: q.u })) : [];
         const J = judge({ ...o }, p.S, p.h, peers, settings, today, cat === 'want' ? null : settings.cats[cat]);
         const other = peers.reduce((m, q) => !m || q.price < m.price ? q : m, null), S = p.S && p.S.n >= 3 ? p.S : null;
-        info[o.pid] = { level: J.level, other, S };
+        info[o.pid] = { level: J.level, other, S, sc: J.score };
         // منتج ظاهر في قسمه (ومقارن بالمواقع التانية) وطلع تاني في كلماتك أو البحث بالاسم: حكم القسم هو اللي يفضل
         if (cat === 'want' && snap[o.pid] && snap[o.pid].cat !== 'want') continue;
         let v = J.verdict === 'ignored' ? 'ign' : J.verdict;
@@ -270,9 +284,12 @@ export class Radar extends DurableObject {
       if (strict.length) L = strict;
       // البيت بيكمّل اللي GitHub مقراهوش (جوميا): نتايج المواقع اللي اتقرت دلوقتي بتتبدّل والباقي بيفضل
       const keep = (x.res || []).filter(r => !readSites.includes(r.s));
-      const fresh = L.map(o => ({ pid: o.pid, s: o.site, t: short(o.title, 150), u: o.url, i: o.image || '', p: o.price, w: o.was || null, r: o.rating || null, tr: o.trusted ?? null, ...(o.prime ? { pr: 1 } : {}), ...(o.inStock === false ? { out: 1 } : {}), lv: info[o.pid]?.level || null }));
-      const seen = new Set();
-      x.res = [...fresh, ...keep].filter(r => !seen.has(r.pid) && seen.add(r.pid)).sort((a, b) => (a.out || 0) - (b.out || 0) || a.p - b.p).slice(0, 24);
+      const fresh = L.map(o => ({ pid: o.pid, s: o.site, t: short(o.title, 150), u: o.url, i: o.image || '', p: o.price, w: o.was || null, r: o.rating || null, tr: o.trusted ?? null, ...(o.prime ? { pr: 1 } : {}), ...(o.inStock === false ? { out: 1 } : {}), lv: info[o.pid]?.level || null,
+        sc: info[o.pid]?.sc ?? null, ...(o.seller ? { sl: short(o.seller, 40) } : {}), md: packModel(models[o.pid]) }));
+      // الأرخص الأول، وبحد أقصى 6 من كل موقع (علشان كل المواقع تبان في المقارنة)
+      const seen = new Set(), perSite = {};
+      x.res = groupSame([...fresh, ...keep].filter(r => !seen.has(r.pid) && seen.add(r.pid)).sort((a, b) => (a.out || 0) - (b.out || 0) || a.p - b.p)
+        .filter(r => (perSite[r.s] = (perSite[r.s] || 0) + 1) <= SEARCH_PER_SITE).slice(0, SEARCH_MAX_RES));
       x.sites = [...new Set([...(x.st === 'part' ? x.sites || [] : []), ...readSites])];
       const first = x.st === 'wait';
       x.st = src === 'github' && Object.keys(SITE_NAMES).some(k => HOME_ONLY.has(k) && settings.sites[k]) ? 'part' : 'done';
@@ -353,7 +370,7 @@ export class Radar extends DurableObject {
     }
     // 🆕 الأداة اتحدّثت: مرة واحدة لكل الموبايلات (صاحب الأداة واللي معاه)
     if ((state.ann || 0) < ANNOUNCE && hour >= 9 && hour < 23) {
-      msgs.push({ title: '🆕 رادار العروض اتحدّث', body: 'عروض أقل بس كلها تستاهل، وPrime أمازون أعلى ثقة، وكل منتج مكتوب عليه رخيص ولا غالي، وتقدر تدوّر على أي حاجة ناوي تشتريها، وعدّاد «وفّرت كام»، وملخص كل جمعة.', app: origin, tag: 'ann' });
+      msgs.push({ title: '🆕 رادار العروض اتحدّث', body: 'دخلنا 3 محلات جديدة: راية و2B ودريم 2000. يعني العروض والمقارنة بقت بين 8 مواقع، ونفس المنتج بيتقارن في كلهم.', app: origin, tag: 'ann' });
       state.ann = ANNOUNCE;
     }
     // 🏆 أحسن عروض الأسبوع (بتتجمع من كل لفّة: 8 بالدرجة، آخر 7 أيام)

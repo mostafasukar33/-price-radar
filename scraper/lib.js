@@ -82,8 +82,32 @@ export async function loadInto(context, url, html) {
   return page;
 }
 
+// مواقع المنتجات فيها بتظهر بعد ما الصفحة تشتغل (راية): بنفتحها زي أي زاير في متصفح عادي (الجافاسكريبت شغال)،
+// من غير صور ولا خطوط ولا فيديو (أخف عليهم وعلينا). مباشرة من الجهاز اللي شغال عليه اللفّة بس (سيرفر الأداة مبيشغّلش صفحات)
+const LIVE = new WeakMap();
+async function liveContext(context) {
+  if (!LIVE.has(context)) LIVE.set(context, (async () => {
+    const c = await context.browser().newContext({ locale: 'ar-EG', timezoneId: 'Africa/Cairo', userAgent: UA });
+    await c.route('**/*', r => ['image', 'font', 'media'].includes(r.request().resourceType()) ? r.abort() : r.continue());
+    return c;
+  })());
+  return LIVE.get(context);
+}
+async function getLivePage(context, url, site) {
+  const page = await (await liveContext(context)).newPage();
+  let status = 0;
+  try { status = (await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 }))?.status() || 0; }
+  catch (e) { await page.close(); return { ok: false, blocked: true, reason: /timeout/i.test(e.message) ? 'الموقع مردّش خالص' : 'الموقع مردّش (' + e.message.slice(0, 60) + ')' }; }
+  const reason = await site.detectBlock(page, status);
+  if (reason) { await page.close(); return { ok: false, blocked: true, reason, status }; }
+  if (status >= 400) { await page.close(); return { ok: false, blocked: false, reason: 'HTTP ' + status, status }; }
+  if (site.waitLive) await site.waitLive(page).catch(() => {});
+  return { ok: true, page, status, via: 'live' };
+}
+
 // الصفحة: طلب + قراية + كشف المنع
 export async function getPage(context, url, site) {
+  if (site.live) return getLivePage(context, url, site);
   const r = await fetchHtml(url, site);
   if (!r.status) return { ok: false, blocked: true, reason: /^(سيرفر|الموقع)/.test(r.error) ? r.error : /timeout|abort/i.test(r.error) ? 'الموقع مردّش خالص' : 'الموقع مردّش (' + r.error + ')' };
   if (r.status === 403 || r.status === 429 || r.status === 503) {

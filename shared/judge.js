@@ -1,10 +1,10 @@
 // الحكم على العرض: بالأرقام بس، من غير AI ومن غير تخمين.
 // الملف ده مشترك بين اللفّة (scraper) والـ Worker، وعليه اختبارات بأرقام محسوبة باليد في test/judge.test.js
 
-export const SITE_NAMES = { amazon: 'أمازون', noon: 'نون', jumia: 'جوميا', btech: 'بي تك', carrefour: 'كارفور' };
-export const TRUSTED_LABEL = { amazon: 'أمازون نفسه', noon: 'noon express', jumia: 'جوميا إكسبريس', btech: 'بي تك نفسه', carrefour: 'كارفور نفسه' };
+export const SITE_NAMES = { amazon: 'أمازون', noon: 'نون', jumia: 'جوميا', btech: 'بي تك', carrefour: 'كارفور', raya: 'راية', twob: '2B', dream: 'دريم 2000' };
+export const TRUSTED_LABEL = { amazon: 'أمازون نفسه', noon: 'noon express', jumia: 'جوميا إكسبريس', btech: 'بي تك نفسه', carrefour: 'كارفور نفسه', raya: 'راية نفسها', twob: '2B نفسها', dream: 'دريم نفسه' };
 // مواقع بتتقرا من كمبيوتر البيت بس (بتطلّع تحدي «Just a moment» لأي سيرفر)
-export const HOME_ONLY = new Set(['jumia']);
+export const HOME_ONLY = new Set(['jumia', 'twob']);
 
 // ---------- الوقت بتوقيت القاهرة ----------
 export function cairoParts(ts = Date.now()) {
@@ -107,12 +107,34 @@ export function phoneKey(title, storage) {
   const ram = (() => { const r = /(?:رام|ram|ذاكره)\s*(\d{1,2})\s*(?:gb|جيجا)?|(\d{1,2})\s*(?:gb|جيجا)\s*(?:رام|ram)/.exec(t); const v = r ? +(r[1] || r[2]) : null; return v && v <= 24 ? v : null; })();
   return { k: `${fam} ${num}${variant ? ' ' + variant : ''}${g5}|${storage}`, r: ram };
 }
-// منتج اسمه فيه كل كلمات اللي بتدوّر عليه (البحث بالاسم في «بتابعها»): «ايفون 15» = iPhone 15 / ايفون 15 برو...
+// كل محل بيكتب الحاجة بطريقته: «8 كيلو» و«8 كجم» و«8kg»، «توشيبا» و«Toshiba»، «سماعات» و«سماعة»، «تلاجة» و«ثلاجة».
+// بنوحّدهم قبل المطابقة بس (normName نفسه مبيتغيّرش علشان أسامي الموبايلات المتخزنة)
+const MATCH_SYN = [
+  [/(?<=\d) ?(?:كيلو ?جرام|كيلوجرام|كيلو|كجم|كج|كغ|kgs?|kilo)(?![a-z\u0600-\u06ff])/g, ' kg'], [/(?<=\d) ?(?:لتر|ليتر|ltrs?|lt|liters?|litres?|l)(?![a-z\u0600-\u06ff])/g, ' ltr'],
+  [/(?<=\d) ?(?:بوصه|انش|inch(?:es)?|in)(?![a-z\u0600-\u06ff])/g, ' inch'], [/(?<=\d) ?(?:حصان|hp)(?![a-z\u0600-\u06ff])/g, ' hp'],
+  [/توشيبا/g, 'toshiba'], [/سوني/g, 'sony'], [/(?:ال|إل|ا ل) ?جي(?![\u0600-\u06ff])/g, 'lg'], [/شارب/g, 'sharp'], [/فيليبس|فلبس|فيلبس/g, 'philips'], [/براون/g, 'braun'],
+  [/تيفال/g, 'tefal'], [/كينوود/g, 'kenwood'], [/مولينكس/g, 'moulinex'], [/بيكو/g, 'beko'], [/هاير/g, 'haier'], [/فريش/g, 'fresh'], [/زانوسي/g, 'zanussi'],
+  [/(?:ا|أ)ريستون/g, 'ariston'], [/بوش/g, 'bosch'], [/ديل(?![\u0600-\u06ff])/g, 'dell'], [/لينوفو/g, 'lenovo'], [/(?:ا|أ)سوس/g, 'asus'], [/(?:ا|أ)يسر/g, 'acer'],
+  [/جي بي (?:ا|إ)ل/g, 'jbl'], [/(?:ا|أ)نكر/g, 'anker'], [/تورنيدو/g, 'tornado'], [/يونيون (?:ا|إ)ير/g, 'unionaire'], [/كريازي/g, 'kiriazi'], [/باناسونيك/g, 'panasonic'],
+  [/هايسنس/g, 'hisense'], [/نوكيا/g, 'nokia'], [/ديلونجي/g, 'delonghi'], [/وايت بوينت/g, 'white point'], [/(?:ا|إ)تش بي/g, 'hp'],
+  [/بلاي ?ستيشن/g, 'playstation'], [/(?:ا|إ)يربودز/g, 'airpods'], [/(?:ا|آ)يباد/g, 'ipad'], [/ماك ?بوك/g, 'macbook'],
+  [/تلاج/g, 'ثلاج'], [/تليفزيون|تلفيزيون/g, 'تلفزيون'], [/مكيف/g, 'تكييف'],
+  [/washing machines?/g, 'غساله'], [/refrigerators?|fridges?/g, 'ثلاجه'], [/head ?phones?|ear ?phones?|ear ?buds|headsets?/g, 'سماعه'], [/air conditioners?/g, 'تكييف'],
+  [/vacuum cleaners?/g, 'مكنسه'], [/microwaves?/g, 'ميكرويف'], [/air ?fryers?/g, 'قلايه هوائيه'], [/blenders?/g, 'خلاط'], [/laptops?|notebooks?/g, 'لابتوب'],
+];
+const matchNorm = s => {
+  let t = ' ' + normName(String(s || '').replace(/[\u060c\u061b\u061f\u0640]/g, ' ').replace(/(\d)([\u0600-\u06ff])/g, '$1 $2')) + ' ';   // الفاصلة العربي «،» = مسافة
+  for (const [re, to] of MATCH_SYN) t = t.replace(re, to);
+  return t.replace(/\s+/g, ' ');
+};
+// الكلمة العربي من غير «ات» و«ه» في الآخر (سماعات/سماعه ← سماع)
+const stem = w => /^[\u0600-\u06ff]{5,}$/.test(w) ? w.replace(/(ات|ه)$/, '') : w;
+// منتج اسمه فيه كل كلمات اللي بتدوّر عليه (البحث بالاسم في «بتابعها» و«دوّر على حاجة»): «ايفون 15» = iPhone 15 / ايفون 15 برو...
 export function matchesQuery(title, q) {
-  const words = normName(q).split(' ').filter(Boolean);
+  const words = matchNorm(q).trim().split(' ').filter(Boolean);
   if (!words.length) return false;
-  const T = ' ' + normName(title) + ' ';
-  return words.every(w => /^\d/.test(w) || w.length < 3 ? T.includes(' ' + w + ' ') : T.includes(w));
+  const T = matchNorm(title);
+  return words.every(w => /^\d/.test(w) || w.length < 3 ? T.includes(' ' + w + ' ') : T.includes(stem(w)));
 }
 export const isAccessory = title => ACCESSORY.test(normName(title));
 // إكسسوار «بجد»: اسمه بيبدأ بكلمة إكسسوار (ريموت/جراب/شاحن...) أو فيه «بديل لـ»/«متوافق مع».
@@ -227,7 +249,7 @@ export const CATEGORIES = [
 ];
 export function defaultSettings() {
   return {
-    sites: { amazon: true, noon: true, jumia: true, btech: true, carrefour: true },
+    sites: { amazon: true, noon: true, jumia: true, btech: true, carrefour: true, raya: true, twob: true, dream: true },
     cats: Object.fromEntries(CATEGORIES.map(([k]) => [k, { on: true, min: null, max: null }])),
     minDisc: 15, minRating: 4, trustedOnly: false,
     want: [], ban: ['جراب', 'اسكرينة', 'كابل', 'مستعمل'],

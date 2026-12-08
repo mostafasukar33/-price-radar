@@ -92,17 +92,17 @@ await step('من غير مفتاح مفيش بيانات، واللفّة من �
 });
 
 await step('الخطة بتلف على الأقسام (كمبيوتر البيت 4 أقسام كل لفّة) وكلماتك', async () => {
-  const p1 = await run('/api/run/plan?sites=amazon,noon,jumia,btech,carrefour'), p2 = await run('/api/run/plan');
+  const p1 = await run('/api/run/plan?sites=amazon,noon,jumia,btech,carrefour,raya,twob,dream'), p2 = await run('/api/run/plan');
   assert.deepEqual(p1.jobs.map(j => j.cat), ['phones', 'laptops', 'audio', 'kitchen']);
   assert.deepEqual(p2.jobs.map(j => j.cat), ['grocery', 'appliances', 'tv', 'beauty']);
-  assert.deepEqual(p1.sites, ['amazon', 'noon', 'jumia', 'btech', 'carrefour']);   // كمبيوتر البيت: كل المواقع (جوميا للبيت بس)
+  assert.deepEqual(p1.sites, ['amazon', 'noon', 'jumia', 'btech', 'carrefour', 'raya', 'twob', 'dream']);   // كمبيوتر البيت: كل المواقع (جوميا و2B للبيت بس)
   assert.deepEqual(p2.sites, ['amazon', 'noon']);   // لفّة بكود قديم (مبتقولش بتعرف تقرا إيه): أمازون ونون بس
   const s = (await app('/api/app')).settings;
-  assert.deepEqual(s.sites, { amazon: true, noon: true, jumia: true, btech: true, carrefour: true });
+  assert.deepEqual(s.sites, { amazon: true, noon: true, jumia: true, btech: true, carrefour: true, raya: true, twob: true, dream: true });
   // موقع قديم مش في القايمة بيتشال، والمواقع الجديدة اللي مش متخزنة بتبدأ شغالة
-  assert.deepEqual((await app('/api/settings', { ...s, sites: { amazon: true, noon: true, souq: true } })).settings.sites, { amazon: true, noon: true, jumia: true, btech: true, carrefour: true });
+  assert.deepEqual((await app('/api/settings', { ...s, sites: { amazon: true, noon: true, souq: true } })).settings.sites, { amazon: true, noon: true, jumia: true, btech: true, carrefour: true, raya: true, twob: true, dream: true });
   // باقي التجربة على أمازون ونون بس
-  s.sites.jumia = false; s.sites.btech = false; s.sites.carrefour = false;
+  s.sites.jumia = false; s.sites.btech = false; s.sites.carrefour = false; s.sites.raya = false; s.sites.twob = false; s.sites.dream = false;
   s.want = ['ps5']; s.cats.laptops.on = false; s.cats.kitchen.on = false; s.sites.noon = false;
   assert.equal((await app('/api/settings', s)).ok, true);
   const p3 = await run('/api/run/plan');
@@ -463,14 +463,21 @@ await step('🔎 دوّر على حاجة: اللفّة الجاية بتدوّ�
     W('amazon:BW1', 'amazon', 'غسالة توشيبا 8 كيلو فوق اتوماتيك TW-BK90S2', 18000, { prime: true }),
     W('noon:NW1', 'noon', 'توشيبا غسالة 8 كيلو TW-BK90S2 فضي', 17000, { trusted: true }),
     W('amazon:BWX', 'amazon', 'خرطوم غسالة 2 متر', 200),
-  ], { jobs: [{ cat: 'want', q: 'غسالة توشيبا 8 كيلو', s: sid }] });
+    // راية كاتبة «كجم» بدل «كيلو»، ونفس الغسالة من محل شريك ومن راية نفسها
+    W('raya:RW1', 'raya', 'غسالة ملابس توشيبا فوق اوتوماتيك، 8 كجم، فضي - TW-BK90S2', 16500, { seller: 'Appliance Zone' }),
+    W('raya:RW2', 'raya', 'غسالة ملابس توشيبا، تحميل علوي، 8 كجم - TW-BK90S2', 17200, { trusted: true, seller: 'راية نفسها' }),
+    W('noon:NW0', 'noon', 'توشيبا غسالة 8 كيلو TW-BK90S2', 15000, { inStock: false }),       // خلصان: مبيتحسبش «أرخص في نون»
+  ], { jobs: [{ cat: 'want', q: 'غسالة توشيبا 8 كيلو', s: sid }], status: { amazon: { ok: true, pages: 1, items: 2 }, noon: { ok: true, pages: 1, items: 2 }, raya: { ok: true, pages: 1, items: 2 } } });
   const x = (await app('/api/app')).searches.find(y => y.id === sid);
   assert.equal(x.st, 'done');
-  assert.deepEqual(x.res.map(r => [r.pid, r.p]), [['noon:NW1', 17000], ['amazon:BW1', 18000]]);   // الخرطوم مش اللي بتدوّر عليه
-  assert.equal(x.res[1].pr, 1); assert.equal(x.res[1].lv.lv, 'high'); assert.equal(x.res[1].lv.why, 'أرخص في نون بـ 1,000 ج');
+  assert.deepEqual(x.res.map(r => [r.pid, r.p]), [['raya:RW1', 16500], ['noon:NW1', 17000], ['raya:RW2', 17200], ['amazon:BW1', 18000], ['noon:NW0', 15000]]);   // الخرطوم مش اللي بتدوّر عليه، والخلصان في الآخر
+  assert.ok(x.res.every(r => r.g === 'raya:RW1'));                                         // نفس الغسالة في كل المواقع = مجموعة واحدة للمقارنة
+  assert.deepEqual([x.res[0].sl, x.res[0].tr, x.res[2].sl, x.res[2].tr], ['Appliance Zone', null, 'راية نفسها', true]);
+  assert.ok(x.res.every(r => r.sc >= 1 && r.sc <= 10));
+  assert.equal(x.res[3].pr, 1); assert.equal(x.res[3].lv.lv, 'high'); assert.equal(x.res[3].lv.why, 'أرخص في راية بـ 1,500 ج');
   const m = got.slice(n0).find(y => y.title.startsWith('🔎'));
-  assert.equal(m.title, '🔎 لقينا «غسالة توشيبا 8 كيلو» في 2 مواقع');
-  assert.match(m.body, /^أرخص واحد: 17,000 ج في نون\n/);
+  assert.equal(m.title, '🔎 لقينا «غسالة توشيبا 8 كيلو» في 3 مواقع');
+  assert.match(m.body, /^أرخص واحد: 16,500 ج في راية\n/);
   assert.ok(m.url.endsWith('/?k=' + APP_KEY + '#search=' + sid));
   assert.equal((await app('/api/search?now=' + at(11, 13, 30), { q: 'غسالة  توشيبا 8 كيلو' })).cached, true);   // نفس الكلمة من أقل من ساعة
   assert.equal((await app('/api/app', null, GUEST_KEY)).searches, null);                     // الضيف مبيشوفش اللي بتدوّر عليه

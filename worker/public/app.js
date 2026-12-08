@@ -2,8 +2,11 @@
 const K = window.__K || '';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const SITES = { amazon: 'أمازون', noon: 'نون', jumia: 'جوميا', btech: 'بي تك', carrefour: 'كارفور' };
-const HOSTS = /^(www\.)?(amazon\.eg|noon\.com|jumia\.com\.eg|btech\.com|carrefouregypt\.com)$/;
+const SITES = { amazon: 'أمازون', noon: 'نون', jumia: 'جوميا', btech: 'بي تك', carrefour: 'كارفور', raya: 'راية', twob: '2B', dream: 'دريم 2000' };
+const HOSTS = /^(www\.)?(amazon\.eg|noon\.com|jumia\.com\.eg|btech\.com|carrefouregypt\.com|rayashop\.com|2b\.com\.eg|dream2000\.com)$/;
+const HOME_ONLY = ['jumia', 'twob'];   // بيتقروا من كمبيوتر البيت بس
+const ALL_SITES = 'أمازون ونون وجوميا وبي تك وكارفور وراية و2B ودريم 2000';
+const ALL_SITES_H = ALL_SITES.replace('2B', '<bdi>2B</bdi>');   // «2B» جوه كلام عربي بيتلخبط من غير bdi
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const safeUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' && HOSTS.test(x.hostname) ? x.href : '#'; } catch (e) { return '#'; } };
 const safeImg = u => { try { const x = new URL(u); return x.protocol === 'https:' ? x.href : ''; } catch (e) { return ''; } };
@@ -17,7 +20,7 @@ const localHid = (() => { try { return JSON.parse(localStorage.getItem('hid') ||
 const saveLocalHid = () => { try { localStorage.setItem('hid', JSON.stringify(localHid)); } catch (e) {} };
 const UNIT_AR = { kg: 'الكيلو', l: 'اللتر', pc: 'الحتة' };
 const CAT_AR = { phones: 'الموبايلات', laptops: 'اللابتوبات', audio: 'السماعات والساعات', kitchen: 'أجهزة المطبخ', grocery: 'السوبر ماركت', appliances: 'الأجهزة الكبيرة', tv: 'التلفزيونات', beauty: 'العناية والتجميل', fashion: 'الملابس', gaming: 'الألعاب', home: 'البيت', kids: 'الأطفال', sports: 'الرياضة', want: 'كلماتك' };
-const NEWS_V = 2;   // لما يزيد: كارت «الجديد» بيظهر مرة لكل موبايل
+const NEWS_V = 3;   // لما يزيد: كارت «الجديد» بيظهر مرة لكل موبايل
 
 function ago(ts) {
   const m = Math.max(0, Math.round((Date.now() - ts) / 60000));
@@ -139,9 +142,8 @@ function renderNotices() {
   const out = [], inst = installCard();
   if (inst) out.push(inst);
   if (newsSeen() < NEWS_V) out.push(`<div class="news"><button class="x" id="newsX" aria-label="اقفل">×</button><b>🆕 الجديد في الأداة</b>
-    <ul><li><b>عروض أقل بس كلها تستاهل</b>: «أرخص من موقع تاني بـ 4 جنيه» مبقاش عرض</li><li>${primeTag} أمازون بقى <b>أعلى ثقة</b> ودرجته أعلى</li>
-    <li>دوس على أي منتج تلاقي <b>رخيص ولا غالي</b>، وتشتري دلوقتي ولا تستنى</li>
-    ${D.guest ? '<li>كل جمعة <b>أحسن عروض الأسبوع</b></li>' : '<li>🔎 <b>دوّر على أي حاجة</b> ناوي تشتريها، وهنجيبلك سعرها في كل المواقع</li><li>«👁 تابعه في كل المواقع» و«🛒 اشتريته» وعدّاد <b>وفّرت كام</b></li><li>كل جمعة <b>ملخص الأسبوع</b></li>'}</ul></div>`);
+    <ul><li><b>3 محلات جديدة</b>: راية و<bdi>2B</bdi> ودريم 2000 (يعني 8 مواقع)</li><li>نفس المنتج بيتقارن في كل المواقع، وبيبان مين بيبيعه (المحل نفسه ولا محل تاني)</li>
+    ${D.guest ? '' : '<li>🔎 <b>دوّر على حاجة</b> بقت مقارنة: <b>⭐ أحسن اختيار</b> و<b>💰 الأرخص</b> و<b>🛡️ الأضمن</b>، ونفس المنتج من كذا محل جنب بعض، وكل واحد جنبه زرار <b>🛒 اطلب</b></li><li>«📤 ابعت المقارنة» على واتساب بالأسعار واللينكات</li>'}</ul></div>`);
   for (const s of Object.keys(SITES).filter(s => D.settings.sites[s] && siteDown(D.sites[s]))) {
     const st = D.sites[s];
     out.push(`<div class="notice">⚠ <b>${SITES[s]} مقفول دلوقتي</b> — ${esc((st.reason || 'الموقع منع القراية').replace(/ — بنسيبه.*$/, ''))}.
@@ -473,27 +475,109 @@ function openSearch(id, fromHash) {
   if (!D.searches.length) setTimeout(() => $('#sq')?.focus(), 60);
 }
 function closeSearch() { $('#searchSheet').hidden = true; document.body.style.overflow = $('#settings').hidden && $('#itemSheet').hidden ? '' : 'hidden'; render(); }
+// ---------- نتيجة البحث: مرتبة، ومقارنة بين المحلات، وكل واحد جنبه زرار «اطلب» ----------
+const TRUST_AR = { amazon: 'أمازون نفسه', noon: 'noon express', jumia: 'جوميا إكسبريس', btech: 'بي تك نفسه', carrefour: 'كارفور نفسه', raya: 'راية نفسها', twob: '2B نفسها', dream: 'دريم نفسه' };
+// الضمان: Prime (أمازون بيشحنه ويضمن الرجوع) > المحل نفسه بيبيع > مش عارفين البايع > بايع تاني
+const trustRank = r => r.pr ? 3 : r.tr === true ? 2 : r.tr === false ? 0 : 1;
+const trustTag = r => r.pr ? `${primeTag} أمازون بيشحنه` : r.tr === true ? `<span class="tok">✓ ${TRUST_AR[r.s] || 'بايع موثوق'}</span>` : r.tr === false ? '<span class="tbad">بايع تاني</span>' : r.sl ? `بايع: ${esc(r.sl)}` : '';
+// «أحسن اختيار»: الدرجة من 10 (خصم حقيقي، أرخص من موقع تاني، البايع، التقييم) + رخيص/غالي
+const valueOf = r => (r.sc || 1) + (r.lv?.lv === 'low' ? 1 : r.lv?.lv === 'high' ? -1 : 0);
+const SORTS = {
+  best: ['⭐ الأحسن', (a, b) => valueOf(b) - valueOf(a) || trustRank(b) - trustRank(a) || a.p - b.p],
+  price: ['💰 الأرخص', (a, b) => a.p - b.p],
+  safe: ['🛡️ الأضمن', (a, b) => trustRank(b) - trustRank(a) || (b.r || 0) - (a.r || 0) || a.p - b.p],
+};
+let ssort = (() => { try { return SORTS[localStorage.getItem('ssort')] ? localStorage.getItem('ssort') : 'best'; } catch (e) { return 'best'; } })(), ssite = 'all';
+const orderBtn = (r, cls = '', label = `🛒 اطلب من ${SITES[r.s]} ↗`) => `<a class="obtn ${cls}" href="${esc(safeUrl(r.u))}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+const PICK_AR = { best: '⭐ أحسن اختيار', cheap: '💰 الأرخص', safe: '🛡️ الأضمن' };
+// التلات اختيارات اللي فوق: أحسن اختيار (من بايع مضمون لو فيه)، والأرخص، والأضمن. لو نفس المنتج بيتكتب مرة واحدة بكل أوصافه
+function searchPicks(res) {
+  const ok = res.filter(r => !r.out && SITES[r.s]);
+  if (!ok.length) return [];
+  const by = k => [...ok].sort(SORTS[k][1]);
+  const cheapL = by('price'), cheap = cheapL[0], safe = by('safe')[0];
+  const sure = ok.filter(r => trustRank(r) >= 2), best = [...(sure.length ? sure : ok)].sort(SORTS.best[1])[0];
+  const rate = r => r.r ? ` · ⭐ ${r.r}` : '';
+  const next = cheapL.find(r => r.p > cheap.p);
+  const P = [];
+  const add = (r, k, why) => { const e = P.find(x => x.r.pid === r.pid); if (e) e.k.push(k); else P.push({ r, k: [k], why }); };
+  add(best, 'best', [best.lv && best.lv.lv !== 'high' ? best.lv.why : '', trustRank(best) >= 2 ? 'بايع مضمون' : '', best.sc >= 6 ? `درجته ${best.sc}/10` : ''].filter(Boolean).join(' · ') + rate(best));
+  add(cheap, 'cheap', (next ? `أرخص من اللي بعده بـ ${fmt(next.p - cheap.p)} ج` : 'أرخص حاجة لقيناها') + (trustRank(cheap) < 2 ? ' · اتأكد من البايع قبل ما تطلب' : ''));
+  add(safe, 'safe', (safe.pr ? 'أمازون بيضمن الرجوع والاستبدال' : safe.tr === true ? 'المحل نفسه بيبيعه وبيضمنه' : 'أعلى تقييم لقيناه') + rate(safe));
+  return P;
+}
+function pickCard(x) {
+  const r = x.r;
+  return `<div class="pick k-${x.k[0]}"><div class="pk">${x.k.map(k => `<span>${PICK_AR[k]}</span>`).join('')}</div>
+    <div class="prow">${thumb(r.i, 'want')}<div class="info"><div class="t">${esc(r.t)}</div>
+      <div class="pp"><b>${fmt(r.p)} ج</b>${r.w && r.w > r.p ? ` <s>${fmt(r.w)}</s>` : ''}</div>
+      <div class="m">${SITES[r.s]}${trustTag(r) ? ' · ' + trustTag(r) : ''}</div>
+      <div class="pw">${esc(x.why)}</div></div></div>${orderBtn(r, 'big')}</div>`;
+}
+// نفس المنتج في أكتر من مكان: صفوف جنب بعض بالسعر والفرق وزرار الطلب
+function compareBox(L) {
+  L = [...L].sort((a, b) => (a.out || 0) - (b.out || 0) || a.p - b.p);
+  const lo = L.find(r => !r.out) || L[0], hi = Math.max(...L.filter(r => !r.out).map(r => r.p), lo.p), head = L.find(r => trustRank(r) >= 2) || lo;
+  const where = new Set(L.map(r => r.s)).size;
+  return `<div class="cmp"><div class="ch">${thumb(head.i, 'want')}<div class="info"><div class="t">${esc(head.t)}</div>
+    <small>في ${where > 1 ? `${where} مواقع` : SITES[lo.s]}${L.length > where ? ` · ${L.length} بياعين` : ''}${hi > lo.p ? ` · الفرق لحد ${fmt(hi - lo.p)} ج` : ''}</small></div></div>
+    ${L.map(r => `<div class="crow${r === lo ? ' top' : ''}${r.out ? ' out' : ''}"><div class="cs"><b>${SITES[r.s]}</b><small>${trustTag(r) || '&nbsp;'}</small></div>
+      <div class="cp"><b>${fmt(r.p)} ج</b><small>${r.out ? '&nbsp;' : r === lo ? 'الأرخص ✓' : r.p > lo.p ? `+${fmt(r.p - lo.p)} ج` : 'نفس السعر'}</small></div>
+      ${r.out ? '<span class="obtn off">خلصان</span>' : orderBtn(r, '', 'اطلب ↗')}</div>`).join('')}</div>`;
+}
 function searchRow(r) {
   return `<div class="sres${r.out ? ' out' : ''}"><a class="srow" href="${esc(safeUrl(r.u))}" target="_blank" rel="noopener noreferrer">${thumb(r.i, 'want')}
     <div class="info"><div class="t">${esc(r.t)}</div>
-      <div class="m"><b>${fmt(r.p)} ج</b> · ${SITES[r.s]}${r.pr ? ' · ' + primeTag : r.tr ? ' · ✓ موثوق' : ''}${r.r ? ` · ⭐ ${r.r}` : ''} ${r.out ? '<span class="lvp high">خلصان</span>' : lvPill(r.lv)}</div>
+      <div class="m"><b>${fmt(r.p)} ج</b>${r.w && r.w > r.p ? ` <s>${fmt(r.w)}</s>` : ''} · ${SITES[r.s]}${trustTag(r) ? ' · ' + trustTag(r) : ''}${r.r ? ` · ⭐ ${r.r}` : ''} ${r.out ? '<span class="lvp high">خلصان</span>' : lvPill(r.lv)}</div>
       ${r.lv && !r.out ? `<div class="lw">${esc(r.lv.why)}</div>` : ''}</div></a>
-    <div class="sacts" data-pid="${esc(r.pid)}" data-p="${r.p}"><button type="button" class="link" data-act="watch">👁 تابعه</button><button type="button" class="link" data-act="buy">🛒 اشتريته</button><a class="link" href="${esc(safeUrl(r.u))}" target="_blank" rel="noopener noreferrer">افتح ↗</a></div></div>`;
+    <div class="sacts" data-pid="${esc(r.pid)}" data-p="${r.p}">${r.out ? '' : orderBtn(r, '', '🛒 اطلب ↗')}<button type="button" class="link" data-act="watch">👁 تابعه</button><button type="button" class="link" data-act="buy">✅ اشتريته</button></div></div>`;
+}
+// المقارنة كرسالة (واتساب أو أي حاجة) فيها الأسعار ولينكات الطلب
+function shareSearch(x) {
+  const P = searchPicks(x.res || []);
+  const lines = [`🔎 «${x.q}» — مقارنة من رادار العروض`, ''];
+  for (const p of P) lines.push(`${p.k.map(k => PICK_AR[k]).join(' و')}: ${fmt(p.r.p)} ج في ${SITES[p.r.s]}${p.r.pr ? ' (Prime)' : p.r.tr === true ? ` (${TRUST_AR[p.r.s]})` : ''}`, p.r.t, safeUrl(p.r.u), '');
+  const G = {}; for (const r of x.res || []) if (r.g && !r.out) (G[r.g] = G[r.g] || []).push(r);
+  for (const L of Object.values(G).filter(L => L.length > 1).slice(0, 3)) lines.push('🏪 ' + L[0].t.slice(0, 70), L.sort((a, b) => a.p - b.p).map(r => `${SITES[r.s]} ${fmt(r.p)} ج`).join(' · '), '');
+  const text = lines.join('\n').trim();
+  if (navigator.share) { navigator.share({ title: 'مقارنة «' + x.q + '»', text }).catch(() => {}); return; }
+  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+}
+function searchBody(x) {
+  const res = (x.res || []).filter(r => SITES[r.s]);
+  if (!res.length) return x.st === 'wait' ? '' : '<div class="sub" style="padding:10px 14px">ملقيناش حاجة بالاسم ده. جرّب اسم الماركة والموديل.</div>';
+  const P = searchPicks(res);
+  const G = {}; for (const r of res) if (r.g) (G[r.g] = G[r.g] || []).push(r);
+  const groups = Object.values(G).filter(L => L.length > 1 && L.some(r => !r.out)).sort((a, b) => new Set(b.map(r => r.s)).size - new Set(a.map(r => r.s)).size || Math.min(...a.map(r => r.p)) - Math.min(...b.map(r => r.p))).slice(0, 6);
+  const here = Object.keys(SITES).filter(k => res.some(r => r.s === k));
+  if (ssite !== 'all' && !here.includes(ssite)) ssite = 'all';
+  const list = res.filter(r => ssite === 'all' || r.s === ssite).sort((a, b) => (a.out || 0) - (b.out || 0) || SORTS[ssort][1](a, b));
+  return `<div class="sbody">
+    ${P.length ? `<div class="ssec">اختياراتنا ليك</div>${P.map(pickCard).join('')}` : ''}
+    ${groups.length ? `<div class="ssec">🏪 نفس المنتج في أكتر من مكان</div>${groups.map(compareBox).join('')}` : ''}
+    <div class="ssec">كل النتايج (${res.length})</div>
+    <div class="schips">${Object.entries(SORTS).map(([k, v]) => `<button type="button" data-ssort="${k}" class="${k === ssort ? 'on' : ''}">${v[0]}</button>`).join('')}</div>
+    ${here.length > 1 ? `<div class="schips sm">${['all', ...here].map(k => `<button type="button" data-ssite="${k}" class="${k === ssite ? 'on' : ''}">${k === 'all' ? 'كل المواقع' : SITES[k]} <span class="n">${k === 'all' ? res.length : res.filter(r => r.s === k).length}</span></button>`).join('')}</div>` : ''}
+    <div class="slist2">${list.map(searchRow).join('')}</div>
+    <button type="button" class="btn ghost sshare" data-sshare="${esc(x.id)}">📤 ابعت المقارنة (واتساب)</button></div>`;
 }
 function renderSearch() {
   const box = $('#slist'); if (!box) return;
   const L = D.searches || [];
+  const later = HOME_ONLY.filter(k => D.settings.sites[k]).map(k => SITES[k]).join(' و');
   box.innerHTML = L.length ? L.map(x => {
-    const open = x.id === searchOpen, res = x.res || [], best = res.find(r => !r.out);
-    const where = (x.sites || []).map(k => SITES[k]).filter(Boolean).join('، ');
+    const open = x.id === searchOpen, res = x.res || [];
+    const where = (x.sites || []).map(k => SITES[k]).filter(Boolean);
     const st = x.st === 'wait' ? `⏳ بندوّر… ${D.fast ? 'النتيجة هتوصلك إشعار خلال دقايق' : 'في اللفّة الجاية (أقل من نص ساعة)'}`
-      : x.st === 'part' ? `✓ من ${where} · جوميا في لفّة البيت الجاية` : `✓ ${res.length} نتيجة من ${where || 'المواقع'} · ${ago(x.done)}`;
+      : `✓ ${res.length} نتيجة من ${where.length > 3 ? where.length + ' مواقع' : where.join('، ') || 'المواقع'}${x.st === 'part' && later ? ` · ${later} في لفّة البيت الجاية` : ''} · ${ago(x.done)}`;
     return `<div class="sgroup${open ? ' open' : ''}"><div class="shead" data-sid="${esc(x.id)}" role="button" tabindex="0"><div><b>«${esc(x.q)}»</b><small>${st}</small></div><button class="x" data-sdel="${esc(x.id)}" aria-label="شيل">×</button></div>
-      ${open ? (best ? `<div class="sbest">أرخص واحد: <b>${fmt(best.p)} ج</b> في ${SITES[best.s]}${best.pr ? ' ' + primeTag : ''}</div>` + res.map(searchRow).join('')
-        : x.st === 'wait' ? '' : '<div class="sub" style="padding:10px 14px">ملقيناش حاجة بالاسم ده. جرّب اسم الماركة والموديل.</div>') : ''}</div>`;
-  }).join('') : `<div class="empty slim"><div class="big">🛍️</div><p>اكتب أي حاجة ناوي تشتريها، وهندوّر عليها في أمازون ونون وجوميا وبي تك وكارفور، ونقولك أرخص مكان وهل ده وقت كويس تشتري.</p></div>`;
-  box.querySelectorAll('[data-sid]').forEach(h => h.onclick = e => { if (e.target.closest('[data-sdel]')) return; searchOpen = searchOpen === h.dataset.sid ? null : h.dataset.sid; renderSearch(); });
+      ${open ? searchBody(x) : ''}</div>`;
+  }).join('') : `<div class="empty slim"><div class="big">🛍️</div><p>اكتب أي حاجة ناوي تشتريها، وهندوّر عليها في ${ALL_SITES_H}، ونقارنلك بينهم: الأرخص والأضمن وأحسن اختيار، وكل واحد جنبه زرار «اطلب».</p></div>`;
+  box.querySelectorAll('[data-sid]').forEach(h => h.onclick = e => { if (e.target.closest('[data-sdel]')) return; searchOpen = searchOpen === h.dataset.sid ? null : h.dataset.sid; ssite = 'all'; renderSearch(); });
   box.querySelectorAll('[data-sdel]').forEach(b => b.onclick = async () => { const r = await api('/api/search/delete', { id: b.dataset.sdel }); if (r.ok) { D.searches = r.searches; renderSearch(); } });
+  box.querySelectorAll('[data-ssort]').forEach(b => b.onclick = () => { ssort = b.dataset.ssort; try { localStorage.setItem('ssort', ssort); } catch (e) {} renderSearch(); });
+  box.querySelectorAll('[data-ssite]').forEach(b => b.onclick = () => { ssite = b.dataset.ssite; renderSearch(); });
+  box.querySelectorAll('[data-sshare]').forEach(b => b.onclick = () => { const x = L.find(y => y.id === b.dataset.sshare); if (x) shareSearch(x); });
   box.querySelectorAll('.sacts [data-act]').forEach(b => b.onclick = () => {
     const row = b.parentElement, pid = row.dataset.pid;
     if (b.dataset.act === 'buy') return doBought(pid);
@@ -592,7 +676,7 @@ function shareGroup() {
       <div style="display:flex;gap:8px;margin-top:8px"><button class="btn small" id="shareSend">📤 ابعته</button><button class="btn small ghost" id="shareCopy">انسخ</button></div></div>
   </div>`;
 }
-const SHARE_TEXT = 'رادار العروض 📡 بيلف على أمازون ونون وجوميا وبي تك وكارفور ويطلّعلك العروض الحقيقية بس. افتح اللينك ودوس «ثبّت»:';
+const SHARE_TEXT = 'رادار العروض 📡 بيلف على ' + ALL_SITES + ' ويطلّعلك العروض الحقيقية بس. افتح اللينك ودوس «ثبّت»:';
 async function copyText(t, box) {
   try { await navigator.clipboard.writeText(t); toast('اتنسخ ✓'); }
   catch (e) { const r = document.createRange(); r.selectNodeContents(box); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('علّم على اللينك وانسخه'); }
@@ -611,7 +695,7 @@ function renderGuestSettings() {
     <div class="group"><h2>الشكل</h2>
       <div class="item"><div class="lbl">نهاري / ليلي</div>${seg('theme', [['auto', 'تلقائي'], ['light', 'نهاري'], ['dark', 'ليلي']], theme, false)}</div>
     </div>
-    <p class="sub" style="text-align:center">بنتابع ${fmt(D.tracked || 0)} منتج في أمازون ونون وجوميا وبي تك وكارفور${D.lastRun ? ` · آخر لفّة ${ago(D.lastRun.at)}` : ''}</p>
+    <p class="sub" style="text-align:center">بنتابع ${fmt(D.tracked || 0)} منتج في ${ALL_SITES_H}${D.lastRun ? ` · آخر لفّة ${ago(D.lastRun.at)}` : ''}</p>
   </main>`;
   bindSettings();
 }
@@ -661,7 +745,7 @@ function renderSettings() {
     <div class="group"><h2>الحكم على العرض</h2>
       <div class="item"><div class="lbl">أقل خصم حقيقي<small>مقارنة بمتوسط سعره في آخر 30 يوم</small></div>${seg('minDisc', [[10, '10%'], [15, '15%'], [20, '20%'], [30, '30%']], S.minDisc, ro)}</div>
       <div class="item"><div class="lbl">أقل تقييم</div>${seg('minRating', [[3.5, '⭐3.5'], [4, '⭐4'], [4.5, '⭐4.5']], S.minRating, ro)}</div>
-      <div class="item"><div class="lbl">بايع موثوق بس<small>Prime أمازون (أعلى ثقة)، أمازون نفسه، noon express، جوميا إكسبريس، بي تك وكارفور نفسهم</small></div>${sw('trustedOnly', S.trustedOnly, ro)}</div>
+      <div class="item"><div class="lbl">بايع موثوق بس<small>Prime أمازون (أعلى ثقة)، أمازون نفسه، noon express، جوميا إكسبريس، وبي تك وكارفور وراية و<bdi>2B</bdi> ودريم لما يبيعوا بنفسهم</small></div>${sw('trustedOnly', S.trustedOnly, ro)}</div>
     </div>
     ${words('want', '🔎 دوّرلي على', 'كل لفّة بتدوّر على كلمة منهم في أمازون ونون')}
     ${words('ban', '🚫 طنّش أي حاجة فيها', 'أي منتج اسمه فيه كلمة من دول بيتطنّش')}

@@ -3,7 +3,9 @@ const BASE = process.env.BASE || 'http://127.0.0.1:8797', SECRET = process.env.R
 if (!/^http:\/\/127\.0\.0\.1/.test(BASE)) throw new Error('للجهاز بس');
 const post = (p, b) => fetch(BASE + p, { method: 'POST', headers: { Authorization: 'Secret ' + SECRET, 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
 const app = (p, b) => fetch(BASE + p + '?k=' + KEY, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
-const url = (site, id) => site === 'amazon' ? `https://www.amazon.eg/dp/${id}` : `https://www.noon.com/egypt-ar/x/${id}/p/`;
+const URLS = { amazon: id => `https://www.amazon.eg/dp/${id}`, noon: id => `https://www.noon.com/egypt-ar/x/${id}/p/`, jumia: id => `https://www.jumia.com.eg/ar/x-${id}.html`, btech: id => `https://btech.com/ar/p/${id}`,
+  raya: id => `https://www.rayashop.com/ar/${id}`, twob: id => `https://2b.com.eg/ar/${id}.html`, dream: id => `https://dream2000.com/products/${id}` };
+const url = (site, id) => URLS[site](id);
 const P = (site, id, cat, title, extra = {}) => ({ pid: site + ':' + id, site, cat, q: 'x', title, url: url(site, id), image: `https://img.example/${cat}.png`, rating: 4.5, count: 850, inStock: true, trusted: null, was: null, ...extra });
 const now = Date.now() - 12 * 60e3;
 const day = d => now - d * 864e5;
@@ -56,12 +58,17 @@ console.log(JSON.stringify(r));
 // 🔎 دوّر على حاجة: واحدة جاهزة وواحدة لسه بندوّر عليها، و«اشتريته»، و«تابعه في كل المواقع»
 const sr = await app('/api/search', { q: 'غسالة توشيبا 8 كيلو' });
 const W = (site, id, title, price, extra = {}) => P(site, id, 'want', title, { q: 'غسالة توشيبا 8 كيلو', price, image: 'https://img.example/appliances.png', ...extra });
-await post('/api/run/report', { now: now + 60e3, startedAt: now, finishedAt: now + 60e3, jobs: [{ cat: 'want', q: 'غسالة توشيبا 8 كيلو', s: sr.id }], status: { amazon: { ok: true, pages: 1, items: 3 }, noon: { ok: true, pages: 1, items: 2 }, jumia: { ok: true, pages: 1, items: 2 } }, obs: [
+await post('/api/run/report', { now: now + 60e3, startedAt: now, finishedAt: now + 60e3, jobs: [{ cat: 'want', q: 'غسالة توشيبا 8 كيلو', s: sr.id }], status: { amazon: { ok: true, pages: 1, items: 3 }, noon: { ok: true, pages: 1, items: 2 }, jumia: { ok: true, pages: 1, items: 2 }, btech: { ok: true, pages: 1, items: 1 }, raya: { ok: true, pages: 1, items: 2 }, twob: { ok: true, pages: 1, items: 1 }, dream: { ok: true, pages: 1, items: 1 } }, obs: [
   W('noon', 'N0TW1', 'توشيبا غسالة ملابس فوق اتوماتيك 8 كيلو TW-BK90S2 فضي', 16999, { trusted: true }),
   W('amazon', 'B0TW1', 'غسالة توشيبا 8 كيلو تحميل علوي اتوماتيك TW-BK90S2، فضي', 17450, { prime: true, trusted: true, rating: 4.6 }),
   W('jumia', 'J0TW1', 'Toshiba غسالة 8 كيلو TW-BK90S2 فضي', 18200),
   W('amazon', 'B0TW2', 'غسالة توشيبا فول اتوماتيك 8 كيلو تحميل أمامي TW-BL90A2EG أبيض', 21999, { prime: true, trusted: true, rating: 4.4 }),
   W('noon', 'N0TW3', 'توشيبا غسالة 8 كيلو فوق اتوماتيك AW-DUJ900', 15499, { inStock: false }),
+  W('raya', 'toshiba-tw-bk90s2-raya', 'غسالة ملابس توشيبا فوق اوتوماتيك، تحميل علوي، 8 كجم، فضي - TW-BK90S2', 17200, { was: 21500, trusted: true, seller: 'راية نفسها', rating: null }),
+  W('raya', 'toshiba-tw-bk90s2-zone', 'غسالة ملابس توشيبا فوق اوتوماتيك، 8 كجم، فضي - TW-BK90S2', 16650, { was: 20800, seller: 'Appliance Zone', rating: null }),
+  W('twob', '88123', 'غسالة توشيبا فوق اوتوماتيك 8 كيلو TW-BK90S2 فضي', 17999, { trusted: true, rating: 4.5, count: 64 }),
+  W('dream', '8324044816523', 'غسالة ملابس توشيبا إنفرتر تعبئة أمامية، 8 كجم TW-BL90A2EG - أبيض', 21400, { was: 24600, trusted: true, rating: null }),
+  W('btech', 'b7e1c2', 'غسالة توشيبا فوق اوتوماتيك 8 كجم AW-DUJ900 رمادي', 15899, { trusted: true, rating: null }),
 ] });
 await app('/api/search', { q: 'تكييف شارب 1.5 حصان' });
 await app('/api/bought', { pid: 'amazon:B0XM5AAAA1' });
