@@ -10,6 +10,9 @@ import * as raya from './sites/raya.js';
 import * as twob from './sites/twob.js';
 import * as dream from './sites/dream.js';
 
+import { existsSync } from 'node:fs';
+if (existsSync(new URL('../STOPPED', import.meta.url))) { console.log('الأداة متوقفة (STOPPED)'); process.exit(0); }
+
 const SITES = { amazon, noon, jumia, btech, carrefour, raya, twob, dream };
 const WORKER = process.env.WORKER || 'https://price-radar.mostafasukar33.workers.dev';
 const DRY = process.env.DRY === '1';

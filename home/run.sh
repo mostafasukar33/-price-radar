@@ -5,6 +5,12 @@ exec 9>"$DIR/.run.lock"; flock -n 9 || exit 0          # لو لفّة لسه ش
 export PATH="$DIR/node/bin:$PATH"
 set -a; . "$DIR/env"; set +a
 LOG="$DIR/log.txt"
+# الأداة متوقفة بطلب صاحبها: نوقّف الجدول بتاع الكمبيوتر ونخرج
+if [ -f "$DIR/app/STOPPED" ]; then
+  systemctl --user disable --now price-radar.timer >/dev/null 2>&1
+  ( crontab -l 2>/dev/null | grep -v 'price-radar/run.sh' ) | crontab - 2>/dev/null
+  echo "$(date '+%F %H:%M') الأداة متوقفة" >> "$LOG"; exit 0
+fi
 {
   echo "===== $(date '+%F %H:%M')"
   # كل لفّة: سؤال صغير لـ GitHub «آخر نسخة من الكود رقمها إيه؟». لو اتغيّرت (أو السؤال فشل ومتحدّثناش النهارده) بننزّل الجديد
