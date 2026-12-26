@@ -12,7 +12,7 @@ import {styles,byPage,pageFont,validStyle,lines,fit} from './mushaf.js'
 
 const app=document.querySelector('#app'), modal=document.querySelector('dialog')
 const key='rafiq.v1'
-const defaults={days:{},goal:4,page:1,size:30,dark:false,mushaf:'madina',loc:null,method:'auto',push:{on:false,pray:true,dhikr:true},speed:1}
+const defaults={days:{},goal:4,page:1,size:30,dark:false,mushaf:'madina',loc:null,method:'auto',push:{on:false,pray:true,dhikr:true},speed:1,digits:'ar'}
 let state=structuredClone(defaults)
 let warning=false
 try{const old=JSON.parse(localStorage.getItem(key));Object.assign(state,old);state.push={...defaults.push,...old?.push}}catch{warning=true}
@@ -106,12 +106,21 @@ function flow(page){
   (v.id===1?heading(v.name)+([1,9].includes(v.sura)?'':basmala()):'')+
   v.text+'&nbsp;'+marker(v.id)+' ').join('')
 }
+// أرقام النسخة الأصلية (١٢٣) جوه خط الصفحة نفسه، ورموز كل صفحة متتالية من أولها
+const FIRST=0xfc41
+const ordinals=['الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع','العاشر','الحادي عشر','الثاني عشر','الثالث عشر','الرابع عشر','الخامس عشر','السادس عشر','السابع عشر','الثامن عشر','التاسع عشر','العشرون',
+ ...['الحادي','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع'].map(n=>n+' والعشرون'),'الثلاثون']
 function exact(page,font){
- let index=0
+ let index=0,code=FIRST
  return lines(page).map(line=>{
   if(line.startsWith('S'))return heading(chapters[Number(line.slice(1))-1].name)
-  if(line==='B')return basmala()
-  const words=[...line].map(c=>c==='*'?marker(pages[page][index++].id):'<i>'+c+'</i>').join('')
+  if(line==='B')return `<div class="basmala print1">${[0,1,2,3].map(i=>'<i>'+String.fromCodePoint(FIRST+i)+'</i>').join('')}</div>`
+  const words=[...line].map(c=>{
+   const glyph=String.fromCodePoint(code++)
+   if(c!=='*')return '<i>'+c+'</i>'
+   const {id}=pages[page][index++]
+   return state.digits==='ar'?'<i class="end">'+glyph+'</i>':marker(id)
+  }).join('')
   return `<div class="ql"><span style="font-family:${font}">${words}</span></div>`
  }).join('')
 }
@@ -158,18 +167,18 @@ function formatTools(){
 }
 function mountSheet(sheet,page){
  const verses=pages[page], label=verses.at(-1).name
- sheet.className='paper'
+ sheet.className='paper '+state.mushaf
  sheet.dataset.page=page
- sheet.innerHTML=`<div class="folio"><span>الجزء ${verses[0].juz}</span><span>سورة ${label}</span></div>
+ sheet.innerHTML=`<div class="folio"><span>الجزء ${ordinals[verses[0].juz-1]}</span><span>سورة ${label}</span></div>
  <div class="pagearea" aria-label="نص الصفحة"><div class="pageText quran amiri" style="font-size:${state.size}px">${flow(page)}</div></div>
- <div class="pagenum"><span>${page}</span></div>`
+ <div class="pagenum"><span>${state.mushaf==='madina'&&state.digits==='ar'?page.toLocaleString('ar-EG'):page}</span></div>`
 }
 async function loadSheet(sheet,page,style){
  const box=sheet.querySelector('.pageText')
- if(style==='madina')return showPrint(sheet,page)
+ if(style==='scan')return showPrint(sheet,page)
  if(style==='amiri')return
  try{
-  const font=await pageFont(style,page)
+  const [font]=await Promise.all([pageFont(style,page),byPage(style)?pageFont(style,1):null])
   if(!box.isConnected||box.parentElement.scrollTop>0)return
   if(!byPage(style)){box.className='pageText quran large';return}
   const accessible=box.innerHTML
@@ -282,7 +291,7 @@ function render(){
  clearTimeout(hideTimer)
  if(view!=='read'&&document.fullscreenElement)document.exitFullscreen().catch(()=>{})
  state.mushaf=validStyle(state.mushaf)
- document.querySelector('meta[name=theme-color]').content=state.dark?'#172c29':'#ffffff'
+ document.querySelector('meta[name=theme-color]').content=view==='read'?(state.dark?'#0e222b':'#e4f5fd'):state.dark?'#172c29':'#ffffff'
  document.documentElement.dataset.view=view
  document.documentElement.classList.toggle('dark',state.dark)
  app.innerHTML=(view==='read'?'':header())+'<main class="wrap">'+(warning?'<p>التخزين غير متاح. تقدّمك مش هيتحفظ بعد الإغلاق.</p>':'')+({home,read,dhikr,history}[view]())+'</main>'
@@ -389,8 +398,8 @@ function prayerPopup(problem=''){
 function mushafPopup(){
  const choices=styles.map(([id,name,about],i)=>
   btn('style'+i,`<div><strong>${name}</strong><small>${about}</small></div>${state.mushaf===id?icon(Check):''}`,'choice '+(state.mushaf===id?'chosen':''))).join('')
- const sizing=byPage(state.mushaf)?'':`<div class="row sizecontrol">${small('minus',Minus,'تصغير الخط')}<span>حجم الخط · ${num(state.size)}</span>${small('plus',Plus,'تكبير الخط')}</div>`
- popup('شكل المصحف',choices+sizing+'<p>المس منتصف الصفحة لإظهار الأدوات أو إخفائها، واسحب لليمين للصفحة التالية. مكانك بيتحفظ تلقائيًا.</p><p>صور <a href="https://archive.org/details/UAZRAQMADINAHLARGHAFS" target="_blank" rel="noopener noreferrer">مصحف المدينة الأزرق</a> بتتحمّل أثناء القراءة. لو الصورة أو الخط مش متاحين، النص هيفتح بالخط الأميري.</p>')
+ const sizing=state.mushaf==='scan'?'':byPage(state.mushaf)?`<div class="row sizecontrol"><span>أرقام الآيات</span><div class="tabs digits">${btn('digits0','١٢٣',state.digits==='ar'?'active':'')}${btn('digits1','123',state.digits==='ar'?'':'active')}</div></div>`:`<div class="row sizecontrol">${small('minus',Minus,'تصغير الخط')}<span>حجم الخط · ${num(state.size)}</span>${small('plus',Plus,'تكبير الخط')}</div>`
+ popup('شكل المصحف',choices+sizing+'<p>المس منتصف الصفحة لإظهار الأدوات أو إخفائها، واسحب لليمين للصفحة التالية. مكانك بيتحفظ تلقائيًا.</p><p>صور النسخة المطبوعة من <a href="https://archive.org/details/UAZRAQMADINAHLARGHAFS" target="_blank" rel="noopener noreferrer">مصحف المدينة الأزرق</a> وبتتحمّل أثناء القراءة. لو الصورة أو الخط مش متاحين، النص هيفتح بالخط الأميري.</p>')
 }
 // ---------- الإشعارات ----------
 const canPush=()=>web&&'serviceWorker' in nav&&'PushManager' in window&&'Notification' in window
@@ -465,7 +474,7 @@ async function restore(file){
  counted:[...new Set((Array.isArray(d.counted)?d.counted:[]).filter(n=>int(n,1,604,0)))],
  prayers:prayers.map((_,i)=>i).filter(i=>d.prayers?.includes(i)),counts:[0,1].map(p=>adhkar(p).map(([n],i)=>int(d.counts?.[p]?.[i],0,n,0))),
  events:(Array.isArray(d.events)?d.events:[]).filter(e=>int(e?.action,0,2,-1)>=0&&int(e?.time,0,23,-1)>=0).map(({action,time})=>({action,time})),note:String(d.note??'').slice(0,3000)}
- Object.assign(state,{days,goal:int(s.goal,1,604,4),page:int(s.page,1,604,1),size:int(s.size,20,46,30),dark:!!s.dark,mushaf:validStyle(s.mushaf)})
+ Object.assign(state,{days,goal:int(s.goal,1,604,4),page:int(s.page,1,604,1),size:int(s.size,20,46,30),dark:!!s.dark,digits:s.digits==='en'?'en':'ar',mushaf:validStyle(s.mushaf)})
  refresh();save();modal.close();render();toast('رجّعنا سجلك: '+num(Object.keys(days).length)+' يوم')
  }catch{toast('الملف ده مش نسخة من رفيق، ومغيّرناش حاجة.')}
 }
@@ -578,6 +587,7 @@ document.addEventListener('click',event=>{
  else start(period)
  scroll=true;break
  case 'plus':case 'minus':state.size=Math.min(46,Math.max(20,state.size+(action==='plus'?2:-2)));save();render();return mushafPopup()
+ case 'digits0':case 'digits1':state.digits=k?'en':'ar';save();render();return mushafPopup()
  case 'prev':return turns.turn(-1)
  case 'next':return turns.turn(1)
  case 'restart':state.page=reader=1;break

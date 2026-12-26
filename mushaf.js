@@ -2,12 +2,12 @@ import layout from './mushaf.json' with {type:'json'}
 export const starts=layout.starts
 const CDN='https://verses.quran.foundation/fonts/quran/hafs/'
 export const styles=[
- ['madina','مصحف المدينة الأزرق','صور الطبعة الكبيرة برواية حفص بأرقامها الأصلية'],
- ['lines','مصحف نصّي','سطور ثابتة وأرقام الآيات من 0 إلى 9'],
+ ['madina','مصحف المدينة الأزرق','نفس النسخة وسطورها، مالية شاشة الموبايل'],
+ ['scan','صور النسخة المطبوعة','صورة الصفحة الأصلية بمقاسها الحقيقي'],
  ['large','الرسم العثماني','نص متصل بحجم تختاره'],
  ['amiri','الأميري القرآني','خط مرن متاح دون اتصال']
 ]
-export const byPage=style=>style==='madina'||style==='lines'
+export const byPage=style=>style==='madina'
 export const validStyle=style=>styles.some(([id])=>id===style)?style:'madina'
 const loaded=new Map()
 export function pageFont(style,page){
@@ -40,7 +40,8 @@ export function fit(box){
  const widths=rows.map(r=>r.firstElementChild.getBoundingClientRect().width)
  const widest=Math.max(...widths)
  const count=box.querySelectorAll(':scope > :not(.accessible)').length
- const height=(area.clientHeight-3)/count
+ const pad=getComputedStyle(area)
+ const height=(area.clientHeight-parseFloat(pad.paddingTop)-parseFloat(pad.paddingBottom)-1)/count
  // Measure intrinsic widths after removing justification from the previous pass.
  const size=Math.min(100*(box.clientWidth-2)/widest,Math.max(height/1.73,area.clientWidth>area.clientHeight?20:15),count<15?56:46)
  box.style.fontSize=size+'px'

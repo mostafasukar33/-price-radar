@@ -52,8 +52,11 @@ try{
  await showTools(p)
  await click('mushaf')
  assert.equal(await p.locator('.choice').count(),4)
+ assert.match(await p.locator('[data-step="0"] .pagenum').innerText(),/١/)
+ await click('digits1')
+ assert.equal((await get()).digits,'en')
  await click('close')
- await click('focus')
+ await showTools(p);await click('focus')
  await p.waitForFunction(()=>document.fullscreenElement!==null)
  await showTools(p);await click('focus')
  await p.waitForFunction(()=>document.fullscreenElement===null)
@@ -87,6 +90,14 @@ try{
   assert.ok(await image.evaluate((img,n)=>img.naturalWidth>0&&
    (img.src.endsWith('/madina/'+n+'.jpg')||img.src.endsWith('/page/n'+(n+2)+'_w1300.jpg')),n))
  }
+ // الصفحة الزرقا بتملا الشاشة كلها على الموبايل، ومفيش سطر خارج ولا محتاج تنزيل
+ for(const size of [{width:393,height:852},{width:430,height:932},{width:375,height:667}]){
+  await p.setViewportSize(size)
+  await p.waitForFunction(()=>{const s=document.querySelector('[data-step="0"]'),b=s.getBoundingClientRect(),a=s.querySelector('.pagearea'),r=[...s.querySelectorAll('.ql>span')].map(x=>x.getBoundingClientRect())
+   return s.querySelector('#page.mushaf')&&b.width===innerWidth&&b.height===innerHeight&&a.scrollHeight<=a.clientHeight+1&&a.clientHeight>innerHeight*.9&&r.length&&Math.max(...r.map(x=>x.width))>innerWidth*.88&&r.every(x=>x.left>=0&&x.right<=innerWidth)})
+ }
+ await p.setViewportSize({width:390,height:844})
+ await showTools(p);await click('mushaf');await click('style1')
  await checkPrint(106)
  if(await p.locator('.printed[data-step="0"] img').evaluate(img=>img.src.startsWith(location.origin+'/madina/'))){
   await p.waitForFunction(async()=>!!await caches.match('./madina/106.jpg'))
@@ -95,6 +106,7 @@ try{
   await checkPrint(106)
   await context.setOffline(false)
  }
+ await showTools(p);await click('mushaf');await click('style0');await atPage(p,106)
  // A drag that comes back to its starting point must not advance the bookmark.
  await p.mouse.move(50,400);await p.mouse.down();await p.mouse.move(205,400,{steps:5})
  const checkSlide=async offset=>{
@@ -128,7 +140,6 @@ try{
  await p.fill('[name=page]','604')
  await p.click('form button')
  await p.waitForFunction(()=>/الناس/.test(document.querySelector('#page').innerText))
- await checkPrint(604)
  await p.keyboard.press('ArrowLeft')
  await p.waitForSelector('dialog[open]')
  assert.equal((await get()).page,604)
@@ -190,7 +201,7 @@ try{
  await q.keyboard.press('ArrowLeft');await q.clock.runFor(500)
  await q.keyboard.press('ArrowLeft');await q.clock.runFor(500)
  await q.clock.setSystemTime(new Date('2026-12-28T05:30:00+02:00'));await q.clock.runFor(31000)
- assert.equal(await q.locator('[data-step="0"] .pagenum').innerText(),'3')
+ assert.equal(await q.locator('[data-step="0"] .pagenum').innerText(),'٣')
  await showTools(q);await tap('home');assert.ok((await data()).days['2026-12-28'])
  // السفر لأسوان
  await c.setGeolocation({latitude:24.09,longitude:32.9});await q.reload()
@@ -213,7 +224,7 @@ try{
  await q.waitForSelector('[data-step="0"][data-fallback]')
  await q.waitForSelector('#page.amiri .ayah')
  assert.equal(await q.locator('#page.amiri .ayah').count(),11)
- assert.doesNotMatch(await q.innerText('body'),/[٠-٩]/)
+ assert.doesNotMatch(await q.innerText('#page'),/[٠-٩]/)
  console.log('Browser checks passed, including offline reload')
  }
 }finally{await browser.close();await server.close()}

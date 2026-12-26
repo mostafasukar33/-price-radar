@@ -187,36 +187,42 @@ button{-webkit-tap-highlight-color:transparent}
  .next{padding:10px 14px}
 }
 /* The printed area stays the same size when the controls appear. */
-html[data-view=read]{--sheet:#fffef8;--ink:#161d21;--edge:#2f5f82;--gilt:#e5c692;--ribbon:url('./ornament.svg');--label:url('./cartouche.svg')}
-html.dark[data-view=read]{--sheet:#142624;--ink:#f8f2df;--edge:#598999;--gilt:#99855f}
+html[data-view=read]{--sheet:#e4f5fd;--ink:#141f24;--edge:#12313d;--gilt:#fff;--sky:#16a4e0;--mark:#b4e3f8;--ribbon:url('./ornament.svg');--label:url('./cartouche.svg')}
+html.dark[data-view=read]{--sheet:#0e222b;--ink:#eef7fa;--edge:#5f8ea1;--gilt:#1d3a47;--mark:#1f4f63}
 [data-view=read] main.wrap{width:100%;padding:0}
-.reader{position:relative;height:100vh;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);display:flex;justify-content:center;overflow:hidden;background:var(--paper);text-align:center;-webkit-text-size-adjust:100%}
+.reader{position:relative;height:100vh;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(env(safe-area-inset-bottom)*.55) env(safe-area-inset-left);display:flex;justify-content:center;overflow:hidden;background:var(--sheet);text-align:center;-webkit-text-size-adjust:100%}
 .book{width:min(100%,max(430px,66dvh));position:relative;overflow:hidden;isolation:isolate;touch-action:pan-y pinch-zoom;outline-offset:-5px;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-.paper{position:absolute;inset:0;display:flex;flex-direction:column;color:var(--ink);background:var(--sheet);container-type:size;--rim:clamp(14px,min(5.1cqw,3.4cqh),31px)}
+.paper{position:absolute;inset:0;display:flex;flex-direction:column;color:var(--ink);background:var(--sheet);container-type:size;--rim:clamp(11px,3.5cqw,26px);--cap:clamp(20px,5.8cqw,34px)}
 .paper[data-step="0"]{z-index:3}
 .paper:not([data-step="0"]){visibility:hidden;pointer-events:none}
 .paper.exposed{visibility:visible;z-index:1}
 .paper:before,.paper:after{content:'';position:absolute;top:50%;height:var(--rim);width:calc(100cqh - 11px);transform:translate(-50%,-50%) rotate(90deg);background:var(--ribbon) center / auto 100% repeat-x;pointer-events:none}
 .paper:before{left:calc(var(--rim) / 2)}
 .paper:after{left:calc(100% - var(--rim) / 2)}
-.folio,.pagenum{display:flex;align-items:center;justify-content:space-around;position:relative;background:var(--ribbon) center/auto 100% repeat-x;height:var(--rim);flex:none;z-index:1}
-.folio{margin-top:5px}
-.pagenum{margin-bottom:5px}
+.folio,.pagenum{display:flex;align-items:center;justify-content:space-around;position:relative;background:var(--ribbon) center/auto 100% repeat-x;height:var(--cap);flex:none;z-index:1}
+.folio{margin-top:2px}
+.pagenum{margin-bottom:2px}
+.madina .pagenum span{font:700 clamp(15px,4.2cqw,24px)/1 Amiri,serif;padding-top:3px}
 .folio span,.pagenum span,.surah b{color:#142837;background:var(--label) center/100% 100% no-repeat;display:grid;place-items:center;white-space:nowrap}
-.folio span{font:700 clamp(13px,3.7cqw,24px)/1 Amiri,serif;width:30%;height:138%;padding-top:2px}
-.pagenum span{font-size:clamp(11px,3.1cqw,19px);width:16%;height:136%}
+.folio span{font:700 clamp(13px,3.7cqw,24px)/1 Amiri,serif;width:36%;height:112%;padding-top:2px}
+.pagenum span{font-size:clamp(11px,3.1cqw,19px);width:18%;height:112%}
 .dark .folio,.dark .pagenum,.dark .paper:before,.dark .paper:after,.dark .surah{filter:brightness(.78) saturate(.77)}
-.pagearea{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;touch-action:pan-y pinch-zoom;overscroll-behavior:contain;scrollbar-width:thin;margin:5px calc(var(--rim) + 1.15cqw)}
+.pagearea{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;touch-action:pan-y pinch-zoom;overscroll-behavior:contain;scrollbar-width:thin;margin:0 var(--rim);padding:4px 1.1cqw;border:1px solid var(--edge);box-shadow:inset 0 0 0 1.5px var(--sheet),inset 0 0 0 2.5px var(--edge)}
 .pageText{margin-block:auto;width:100%;flex:none}
 .ql,.ql>span{display:flex;justify-content:center;align-items:center;white-space:nowrap}
 .ql,.mushaf .surah,.mushaf .basmala{height:var(--line)}
 .ql span{flex-shrink:0}
 .ql.full span{width:100%;justify-content:space-between}
-.ql i{font-style:normal;line-height:1}
+.ql i,.print1 i{font-style:normal;line-height:1}
+.mushaf{-webkit-text-stroke:.012em currentColor}
+.mushaf .surah,.mushaf .ayah{-webkit-text-stroke:0}
+.mushaf .print1{font-family:qm1;font-size:1.06em}
+.end{color:var(--edge);background:radial-gradient(ellipse 43% 39% at 50% 59%,var(--mark) 96%,transparent)}
+.dark .end{color:#a9dcf0}
 .surah,.basmala{display:flex;align-items:center;justify-content:center;font:400 1.12em/1.4 Amiri,serif}
 .surah{position:relative;isolation:isolate}
-.surah:before{content:'';position:absolute;inset:6% 0;background:var(--ribbon) center/auto 50% repeat;z-index:-1;border:1px solid var(--edge);box-shadow:inset 0 0 0 1px var(--gilt)}
-.surah b{padding:0 .95em;min-width:45%;height:94%;font-size:1em}
+.surah:before{content:'';position:absolute;inset:8% 3px;background:var(--ribbon) center/auto 100% repeat-x;z-index:-1;border:1px solid var(--edge);box-shadow:inset 0 0 0 1px var(--gilt)}
+.surah b{padding:0 1.1em;min-width:58%;height:84%;font-size:1em}
 .ayah{font:500 .48em/1 'Alexandria Variable',sans-serif;display:inline-flex;justify-content:center;align-items:center;vertical-align:middle;width:2.13em;height:2.46em;position:relative;color:#193249;background:url('./seal.svg') center / 100% 100% no-repeat;margin-inline:.07em}
 .ayah.wide{width:2.86em;height:3.1em;font-size:.4em}
 .quran{font:400 30px/2.25 'Amiri Quran',Amiri,serif;text-align:justify;text-align-last:center;padding:10px 2px}
@@ -232,6 +238,8 @@ html.dark[data-view=read]{--sheet:#142624;--ink:#f8f2df;--edge:#598999;--gilt:#9
 .paper:is(.printed,.loadingPrint) :is(.folio,.pagenum,.pagearea){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;pointer-events:none}
 .printed{background:white}
 .dark .printed{background:var(--sheet)}
+.tabs.digits{margin:0}
+dialog .tabs.digits button{margin:0;width:auto;min-width:64px}
 .print{position:absolute;inset:0;margin:auto;width:min(100cqw,calc(100cqh * var(--ratio)));aspect-ratio:var(--ratio);overflow:hidden;pointer-events:none}
 .print img{position:absolute;max-width:none;height:auto;display:block}
 .booktop,.bookbottom{position:absolute;left:0;right:0;background:var(--panel);z-index:5;visibility:hidden;opacity:0;transition:opacity .16s,transform .2s,visibility .2s}
