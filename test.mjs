@@ -23,7 +23,7 @@ assert.equal(suggest({},day,4,9).action,2)
 day.read=4
 assert.equal(suggest({},day,4,9).action,3)
 // ترتيب المصحف: كل الصفحات ١٥ سطر، وكل سورة ليها عنوان مرة واحدة
-assert.deepEqual(styles.map(([id])=>id),['madina','large','amiri'])
+assert.deepEqual(styles.map(([id])=>id),['madina','lines','large','amiri'])
 assert.equal(validStyle('tajweed'),'madina')
 for(let i=1;i<=604;i++){
  const rows=lines(i)

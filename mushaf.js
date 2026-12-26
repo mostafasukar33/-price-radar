@@ -2,11 +2,12 @@ import layout from './mushaf.json' with {type:'json'}
 export const starts=layout.starts
 const CDN='https://verses.quran.foundation/fonts/quran/hafs/'
 export const styles=[
- ['madina','مصحف المدينة','سطور ثابتة على ترتيب المصحف المطبوع'],
+ ['madina','مصحف المدينة الأزرق','صور الطبعة الكبيرة برواية حفص بأرقامها الأصلية'],
+ ['lines','مصحف نصّي','سطور ثابتة وأرقام الآيات من 0 إلى 9'],
  ['large','الرسم العثماني','نص متصل بحجم تختاره'],
  ['amiri','الأميري القرآني','خط مرن متاح دون اتصال']
 ]
-export const byPage=style=>style==='madina'
+export const byPage=style=>style==='madina'||style==='lines'
 export const validStyle=style=>styles.some(([id])=>id===style)?style:'madina'
 const loaded=new Map()
 export function pageFont(style,page){

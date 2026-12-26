@@ -4,7 +4,7 @@
   "description": "",
   "scripts": {
     "test": "node test.mjs",
-    "build": "vite build && node portable.mjs",
+    "build": "node prepare-madina.mjs && vite build && node portable.mjs",
     "dev": "vite",
     "check": "npm test && npm run build && node check.mjs",
     "test:push": "npm run build && node test-push.mjs",

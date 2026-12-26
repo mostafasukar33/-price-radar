@@ -51,7 +51,7 @@ try{
  assert.equal(await p.locator('.reader.tools').count(),0)
  await showTools(p)
  await click('mushaf')
- assert.equal(await p.locator('.choice').count(),3)
+ assert.equal(await p.locator('.choice').count(),4)
  await click('close')
  await click('focus')
  await p.waitForFunction(()=>document.fullscreenElement!==null)
@@ -81,6 +81,20 @@ try{
  await fresh.goto(url);await atPage(fresh,106)
  await fresh.close()
  await p.waitForFunction(()=>/المائدة/.test(document.querySelector('#page').innerText))
+ const checkPrint=async n=>{
+  const image=p.locator('[data-step="0"].printed .print img')
+  await image.waitFor()
+  assert.ok(await image.evaluate((img,n)=>img.naturalWidth>0&&
+   (img.src.endsWith('/madina/'+n+'.jpg')||img.src.endsWith('/page/n'+(n+2)+'_w1300.jpg')),n))
+ }
+ await checkPrint(106)
+ if(await p.locator('.printed[data-step="0"] img').evaluate(img=>img.src.startsWith(location.origin+'/madina/'))){
+  await p.waitForFunction(async()=>!!await caches.match('./madina/106.jpg'))
+  await context.setOffline(true)
+  await p.reload()
+  await checkPrint(106)
+  await context.setOffline(false)
+ }
  // A drag that comes back to its starting point must not advance the bookmark.
  await p.mouse.move(50,400);await p.mouse.down();await p.mouse.move(205,400,{steps:5})
  const checkSlide=async offset=>{
@@ -114,6 +128,7 @@ try{
  await p.fill('[name=page]','604')
  await p.click('form button')
  await p.waitForFunction(()=>/الناس/.test(document.querySelector('#page').innerText))
+ await checkPrint(604)
  await p.keyboard.press('ArrowLeft')
  await p.waitForSelector('dialog[open]')
  assert.equal((await get()).page,604)
@@ -191,7 +206,11 @@ try{
  await q.waitForFunction(()=>JSON.parse(localStorage.getItem('rafiq.v1')).days['2026-12-26']?.prayers[0]===4)
  assert.deepEqual((await data()).days['2026-12-26'].counts[1],[3,3,3,1,1,3,100])
  // من غير نت خالص: المصحف بيفتح بالخط الأميري بدل صفحة فاضية
- await c.route('https://verses.quran.foundation/**',r=>r.abort());await tap('read')
+ await c.route('https://verses.quran.foundation/**',r=>r.abort())
+ await c.route('**/madina/**',r=>r.abort())
+ await c.route('https://archive.org/**',r=>r.abort())
+ await tap('read')
+ await q.waitForSelector('[data-step="0"][data-fallback]')
  await q.waitForSelector('#page.amiri .ayah')
  assert.equal(await q.locator('#page.amiri .ayah').count(),11)
  assert.doesNotMatch(await q.innerText('body'),/[٠-٩]/)

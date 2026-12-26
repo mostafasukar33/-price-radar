@@ -1,3 +1,4 @@
+import {showPrint} from './madina.js'
 import '@fontsource-variable/alexandria'
 import '@fontsource/amiri-quran/arabic-400.css'
 import '@fontsource/amiri/arabic-400.css'
@@ -165,6 +166,7 @@ function mountSheet(sheet,page){
 }
 async function loadSheet(sheet,page,style){
  const box=sheet.querySelector('.pageText')
+ if(style==='madina')return showPrint(sheet,page)
  if(style==='amiri')return
  try{
   const font=await pageFont(style,page)
@@ -197,14 +199,15 @@ function arrange(){
   const page=reader+step
   if(page<1||page>604)continue
   let sheet=book.querySelector('[data-page="'+page+'"]')
-  if(!sheet){
+  const fresh=!sheet
+  if(fresh){
    sheet=document.createElement('div')
    mountSheet(sheet,page)
    book.append(sheet)
    readerObserver.observe(sheet.querySelector('.pagearea'))
-   loadSheet(sheet,page,state.mushaf)
   }
   sheet.dataset.step=step
+  if(fresh)loadSheet(sheet,page,state.mushaf)
   sheet.inert=step!==0
   sheet.setAttribute('aria-hidden',String(step!==0))
   const box=sheet.querySelector('.pageText')
@@ -387,7 +390,7 @@ function mushafPopup(){
  const choices=styles.map(([id,name,about],i)=>
   btn('style'+i,`<div><strong>${name}</strong><small>${about}</small></div>${state.mushaf===id?icon(Check):''}`,'choice '+(state.mushaf===id?'chosen':''))).join('')
  const sizing=byPage(state.mushaf)?'':`<div class="row sizecontrol">${small('minus',Minus,'تصغير الخط')}<span>حجم الخط · ${num(state.size)}</span>${small('plus',Plus,'تكبير الخط')}</div>`
- popup('شكل المصحف',choices+sizing+'<p>المس منتصف الصفحة لإظهار الأدوات أو إخفائها، واسحب لليمين للصفحة التالية. مكانك بيتحفظ تلقائيًا.</p><p>خط المدينة والخط العثماني بيتحمّلوا عند أول استخدام. لو الخط مش متاح، تقدر تقرأ بالخط الأميري.</p>')
+ popup('شكل المصحف',choices+sizing+'<p>المس منتصف الصفحة لإظهار الأدوات أو إخفائها، واسحب لليمين للصفحة التالية. مكانك بيتحفظ تلقائيًا.</p><p>صور <a href="https://archive.org/details/UAZRAQMADINAHLARGHAFS" target="_blank" rel="noopener noreferrer">مصحف المدينة الأزرق</a> بتتحمّل أثناء القراءة. لو الصورة أو الخط مش متاحين، النص هيفتح بالخط الأميري.</p>')
 }
 // ---------- الإشعارات ----------
 const canPush=()=>web&&'serviceWorker' in nav&&'PushManager' in window&&'Notification' in window
