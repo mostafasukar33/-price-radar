@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict'
+import {pages,chapters,adhkar,dayKey,newDay,completed,suggest} from './data.js'
+assert.equal(chapters.length,114)
+assert.equal(pages.flat().length,6236)
+assert.ok(pages.slice(1).every(p=>p.length))
+assert.equal(pages[42][0].id,253)
+assert.equal(pages[604].at(-1).sura,114)
+assert.equal(pages[604].at(-1).id,6)
+assert.equal(dayKey(new Date(2026,11,31,23,59)),'2026-12-31')
+assert.equal(dayKey(new Date(2026,11,31,24)),'2027-1-1')
+const day=newDay()
+assert.equal(suggest({},day,4,9).action,0)
+assert.equal(suggest({},day,4,18).action,1)
+const history=Object.fromEntries([1,2,3].map(i=>[i,{events:[{action:2,time:8}]}]))
+assert.deepEqual(suggest(history,day,4,9),{learned:true,action:2})
+day.counts[0]=adhkar(0).map(([n])=>n)
+assert.equal(completed(day,0),7)
+assert.equal(completed(day,1),0)
+assert.equal(suggest({},day,4,9).action,2)
+day.read=4
+assert.equal(suggest({},day,4,9).action,3)
+console.log('Quran, date, dhikr and suggestions passed')

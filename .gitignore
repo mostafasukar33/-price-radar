@@ -1,6 +1,2 @@
 node_modules/
-.wrangler/
-probe-result.json
-*.log
-.dev.vars
-worker/node_modules/
+dist/
