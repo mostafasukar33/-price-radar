@@ -146,3 +146,68 @@ hr{border:0;border-top:1px solid var(--line);margin:24px 0}
  .hero{padding:14px}
  .date{font-size:10px}
 }
+
+/* مواعيد الصلاة */
+.next{width:100%;justify-content:flex-start;text-align:right;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:12px 18px;margin-bottom:18px;gap:14px}
+.next>svg{color:var(--accent)}
+.next div{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:12px}
+.next strong{font-size:18px}
+.next span{color:var(--green);font-weight:650;font-size:14px}
+.next em{margin-right:auto;font-style:normal;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:4px}
+.locate{margin-bottom:18px;text-align:center}
+.locate strong{display:flex;justify-content:center;align-items:center;gap:8px;font-size:17px}
+.locate strong svg{color:var(--accent)}
+.locate p{color:var(--muted);margin:6px 0 12px}
+.locate .link{margin:0 16px;min-height:44px}
+.prayerlist small{font-size:12px;font-weight:500;white-space:nowrap}
+.prayerlist .soon{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.now{display:inline-block;margin-right:8px;font-size:12px;color:var(--accent);font-weight:650}
+.times{margin:8px 0}
+.times div{display:flex;justify-content:space-between;padding:7px 4px;border-bottom:1px solid var(--line)}
+.problem{color:var(--text)!important;background:var(--tint);border-radius:12px;padding:10px 14px}
+/* المصحف */
+.mushaf{margin:14px 0;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.mushaf h3{font:1em/1.7 Uthmanic,Amiri,serif;background:var(--tint);color:var(--green);border-radius:12px;margin:.25em 0}
+.mushaf .basmala{font:1em/1.9 Uthmanic,Amiri,serif}
+.ql{display:flex;justify-content:center;line-height:1.95;white-space:nowrap}
+.ql span{display:flex;flex-shrink:0}
+.ql.full span{width:100%;justify-content:space-between;flex-shrink:1}
+.ql i{font-style:normal;flex-shrink:0}
+.quran.large{font-family:Uthmanic,Amiri,serif;line-height:2.05}
+.quran.large span{font-size:1em}
+.wait{color:var(--muted);font:500 14px/1.8 'Noto Sans Arabic Variable',sans-serif;padding:18px;text-align-last:center}
+dialog .choice{justify-content:space-between;text-align:right;border:1px solid var(--line);border-radius:16px;padding:10px 14px;gap:12px}
+.choice small{display:block;line-height:1.5}
+.choice .sample{flex-shrink:0;font-size:19px;line-height:2;color:var(--text);width:42%;text-align:center;white-space:nowrap}
+.choice .sample.amiri,.choice .sample.large{font-family:Amiri,serif;font-size:16px}
+.choice i{font-style:normal}
+.choice.chosen{border-color:var(--green);background:var(--tint)}
+/* العدّ */
+.speeds{display:flex;justify-content:center;gap:6px;margin:10px 0}
+.speeds button{padding:6px 14px;min-height:36px;border-radius:12px;font-size:13px;color:var(--muted)}
+.counter>.help{margin:auto}
+.counter>.link{min-height:40px;padding:0 14px}
+/* الإعدادات */
+dialog{overscroll-behavior:contain}
+dialog ol{padding-right:20px;margin:0 0 12px}
+dialog li{margin:8px 0}
+dialog li svg{vertical-align:middle;color:var(--green)}
+.check{display:flex;align-items:center;gap:12px;min-height:46px}
+.check input{width:22px;height:22px;margin:0;accent-color:var(--button)}
+.file{display:flex;align-items:center;justify-content:center;gap:9px;margin:12px 0;cursor:pointer;position:relative}
+.file input{position:absolute;inset:0;opacity:0;margin:0;height:100%}
+input,select,textarea{font-size:16px}
+.toast{position:fixed;z-index:9;right:50%;transform:translateX(50%);bottom:calc(100px + env(safe-area-inset-bottom));background:#0c3a33;color:#fff;border-radius:14px;padding:10px 18px;width:max-content;max-width:88vw;text-align:center;box-shadow:0 6px 24px #0004}
+/* الآيفون: مساحة الساعة فوق والخط اللي تحت */
+header{padding-top:env(safe-area-inset-top)}
+button{-webkit-tap-highlight-color:transparent}
+@media(max-width:780px){
+ main.wrap{padding-bottom:calc(105px + env(safe-area-inset-bottom))}
+ [data-view=read] header>.wrap{height:0;overflow:visible}
+ [data-view=read] header{border:0}
+ [data-view=read] .logo,[data-view=read] header .controls{display:none}
+ [data-view=read] main.wrap{width:100%}
+ [data-view=read] .pagehead{margin:10px 14px}
+ .reader{border-radius:0;border-inline:0;padding:12px 10px}
+ .next{padding:10px 14px}
+}
