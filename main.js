@@ -258,7 +258,12 @@ function pause(){
 function rollover(){
  if(dayKey(logical())===today)return false
  stopAuto()
- refresh();modal.close();view='home';render();return true
+ // لو بيقرا في المصحف وقت دخول الفجر: اليوم يتغيّر وهو مكانه في نفس الصفحة
+ const reading=view==='read',page=reader
+ refresh();modal.close()
+ if(reading)reader=page
+ else view='home'
+ render();return true
 }
 setInterval(()=>{if(!rollover()&&view==='home'&&!modal.open)render()},30000)
 document.addEventListener('visibilitychange',()=>{

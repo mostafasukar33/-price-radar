@@ -116,6 +116,11 @@ try{
  // الفجر بيبدأ يوم جديد وأذكار الصباح
  await tap('home');await q.clock.setSystemTime(new Date('2026-12-27T05:30:00+02:00'));await q.clock.runFor(31000)
  await tap('dhikr');assert.match(await q.innerText('.tabs .active'),/الصباح/)
+ // دخول الفجر وهو بيقرا: بيفضل في نفس الصفحة والسجل يبدأ يوم جديد
+ await tap('home');await tap('read');await tap('next');await tap('next')
+ await q.clock.setSystemTime(new Date('2026-12-28T05:30:00+02:00'));await q.clock.runFor(31000)
+ assert.equal(await q.locator('.pagenum').innerText(),'3')
+ await tap('home');assert.ok((await data()).days['2026-12-28'])
  // السفر لأسوان
  await c.setGeolocation({latitude:24.09,longitude:32.9});await q.reload()
  await q.waitForFunction(()=>/أسوان/.test(document.querySelector('.next')?.innerText))
