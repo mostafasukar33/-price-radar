@@ -18,7 +18,7 @@ tag = "v1"
 new_sqlite_classes = ["Rafiq"]
 
 [vars]
-# "on" = المنبّه بيصحى في كل ميعاد صلاة ويبعت الإشعار (حوالي ٧ مرات في اليوم). متتفتحش غير بموافقة صاحب الحساب
-TIMER = "off"
+# "on" = المنبّه بيصحى في كل ميعاد صلاة ويبعت الإشعار (حوالي ٧ مرات في اليوم). صاحب الحساب وافق عليه ٢٦ ديسمبر ٢٠٢٦
+TIMER = "on"
 VAPID_SUB = "https://rafiq.mostafasukar33.workers.dev"
 VAPID_PUB = "BJjecgtCl6O05NvVL_UHaYT0kxfBwmIS0MjnVwcpugcCgWm93nbYkhDzpyJ79w1tOi_T9OOs-hoT0WpuZCnoPIc"
