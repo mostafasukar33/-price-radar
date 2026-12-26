@@ -136,8 +136,7 @@ function barBottom(){
 function read(){
  return `<section class="reader" aria-label="المصحف">
  <div class="booktop">${barTop()}</div>
- <div class="book" aria-label="المس وسط الصفحة لإظهار الأدوات، أو اسحب إلى اليمين للتقدّم" tabindex="0">
- <div class="fold" hidden></div></div>
+ <div class="book" aria-label="المس وسط الصفحة لإظهار الأدوات، أو اسحب إلى اليمين للتقدّم" tabindex="0"></div>
  <div class="bookbottom">${barBottom()}</div>
  </section>`
 }

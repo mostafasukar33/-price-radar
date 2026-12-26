@@ -225,11 +225,6 @@ html.dark[data-view=read]{--sheet:#142624;--ink:#f8f2df;--edge:#598999;--gilt:#9
 .quran .surah,.quran .basmala{margin:12px 0}
 .quran .ayah{vertical-align:baseline;transform:translateY(-.16em)}
 .accessible{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
-.fold{position:absolute;inset:0 auto 0 0;width:100%;z-index:4;transform-origin:0 50%;pointer-events:none}
-.fold:before,.fold:after{content:'';position:absolute;inset-block:0;right:100%;width:25%}
-.fold:before{background:linear-gradient(to left,#0e1d3280,#091b2b40 40%,transparent)}
-.fold:after{width:12%;background:linear-gradient(to right,#978e7966,var(--sheet) 13%,var(--sheet) 52%,#cec7b9 92%,#746956 99%,var(--sheet));box-shadow:-3px 0 5px #0003;opacity:.97}
-.dark .fold:after{filter:brightness(.65)}
 .booktop,.bookbottom{position:absolute;left:0;right:0;background:var(--panel);z-index:5;visibility:hidden;opacity:0;transition:opacity .16s,transform .2s,visibility .2s}
 .booktop{top:0;transform:translateY(-100%);box-shadow:0 5px 18px #10233025;padding-top:env(safe-area-inset-top)}
 .bookbottom{bottom:0;transform:translateY(100%);box-shadow:0 -5px 18px #10233025;padding-bottom:env(safe-area-inset-bottom)}

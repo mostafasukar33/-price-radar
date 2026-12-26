@@ -1,44 +1,37 @@
-// The three mounted sheets stay still while the moving edge exposes the next one.
-// This keeps the calligraphy crisp and lets a drag be reversed or cancelled.
+// Slide both pages together, one page width apart, in either direction.
 export function bindTurns(book, {commit,controls,end}){
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
- const fold=book.querySelector('.fold')
  const signal=new AbortController()
  let pointer=null, active=null, finishMotion=null, frame, ignoreClick=false
  function clear(){
   if(active){
-   active.top.style.clipPath=''
-   active.below.classList.remove('exposed')
+   active.current.style.transform=''
+   active.adjacent.style.transform=''
+   active.adjacent.classList.remove('exposed')
   }
-  fold.hidden=true
   active=null
  }
  function prepare(step){
   if(active?.step===step)return true
   clear()
-  const below=book.querySelector('[data-step="'+step+'"]')
-  if(!below)return false
-  below.classList.add('exposed')
-  active={step,top:book.querySelector('[data-step="0"]'),below,progress:0}
+  const adjacent=book.querySelector('[data-step="'+step+'"]')
+  if(!adjacent)return false
+  adjacent.classList.add('exposed')
+  active={step,current:book.querySelector('[data-step="0"]'),adjacent,progress:0}
   return true
  }
  function draw(t){
-  const {step,top}=active
+  const {step,current,adjacent}=active
   active.progress=t
-  const width=book.clientWidth, height=book.clientHeight
-  const curl=reduced.matches?0:Math.sin(t*Math.PI)
-  const x=width*(step===1?t:1-t), tilt=step*curl*width*.055
-  const edge=step===1?'100%':'0%'
-  top.style.clipPath='polygon('+edge+' 0,'+edge+' 100%,'+(x+tilt)+'px 100%,'+(x-tilt)+'px 0)'
-  if(reduced.matches)return
-  fold.hidden=false
-  fold.style.transform='translateX('+x+'px) skewX('+Math.atan2(2*tilt,height)+'rad) scaleX('+(step*curl)+')'
+  const offset=step*t*100
+  current.style.transform='translate3d('+offset+'%,0,0)'
+  adjacent.style.transform='translate3d('+(offset-step*100)+'%,0,0)'
  }
  function settle(complete){
   if(!active||finishMotion)return
   const {progress,step}=active
   const target=complete?1:0
-  const duration=reduced.matches?0:Math.min(340,125+225*Math.abs(target-progress))
+  const duration=reduced.matches?0:100+165*Math.abs(target-progress)
   const start=performance.now()
   finishMotion=()=>{
    cancelAnimationFrame(frame)
