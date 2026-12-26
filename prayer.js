@@ -52,7 +52,7 @@ export function events(dev,from,to){
  return out.filter(e=>Number.isFinite(e.at)&&e.at>from&&e.at<=to).sort((a,b)=>a.at-b.at)
 }
 export function message(e,dev){
- const time=new Date(e.at).toLocaleTimeString('ar-EG',{timeZone:dev.tz,hour:'numeric',minute:'2-digit'})
+ const time=new Date(e.at).toLocaleTimeString('ar-EG-u-nu-latn',{timeZone:dev.tz,hour:'numeric',minute:'2-digit'})
  if(e.kind==='dhikr')return {title:e.i?'أذكار المساء':'أذكار الصباح',body:'وقتها دلوقتي. دقايق بسيطة وتخلّصها.',hash:'#dhikr'+e.i,tag:'dhikr'}
  const friday=e.i===1&&new Date(e.at).toLocaleDateString('en-US',{timeZone:dev.tz,weekday:'short'})==='Fri'
  return {title:'حان الآن وقت '+(friday?'صلاة الجمعة':'صلاة '+prayers[e.i]),body:time+(dev.name?' · '+dev.name:''),hash:'#home',tag:'pray'}

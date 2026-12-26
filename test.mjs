@@ -1,3 +1,4 @@
+import {validStyle,styles,lines} from './mushaf.js'
 import layout from './mushaf.json' with {type:'json'}
 import {times,events,message,nearest,pickMethod} from './prayer.js'
 import assert from 'node:assert/strict'
@@ -22,6 +23,21 @@ assert.equal(suggest({},day,4,9).action,2)
 day.read=4
 assert.equal(suggest({},day,4,9).action,3)
 // ترتيب المصحف: كل الصفحات ١٥ سطر، وكل سورة ليها عنوان مرة واحدة
+assert.deepEqual(styles.map(([id])=>id),['madina','large','amiri'])
+assert.equal(validStyle('tajweed'),'madina')
+for(let i=1;i<=604;i++){
+ const rows=lines(i)
+ assert.equal(rows.join('').split('*').length-1,pages[i].length)
+ // Word codes in each page font are sequential, including verse ends.
+ let code=0xfc41
+ for(const row of rows){
+  if(row.startsWith('S')||row==='B')continue
+  for(const glyph of row){
+   if(glyph!=='*')assert.equal(glyph.codePointAt(0),code,'page '+i)
+   code++
+  }
+ }
+}
 assert.equal(layout.lines.length,604)
 assert.ok(layout.lines.every(l=>l.split('|').length===15))
 assert.equal(layout.lines.join('|').match(/S\d+/g).join(),chapters.map((_,i)=>'S'+(i+1)).join())
@@ -37,6 +53,7 @@ assert.deepEqual(list.map(e=>e.kind+e.i),['pray0','dhikr0','pray1','pray2','dhik
 assert.equal(events({...cairo,dhikr:false},from,from+864e5).length,5)
 assert.equal(events(cairo,list[2].at,list[3].at).length,1)
 assert.match(message(list[2],cairo).title,/الظهر/)
+assert.match(message(list[2],cairo).body,/11:57/)
 assert.match(message(events(cairo,from-864e5,from).find(e=>e.i===1),cairo).title,/الجمعة/)
 // يوم تغيير الساعة في مصر (أبريل): الخمس صلوات موجودين ومن غير تكرار
 const dst=Date.UTC(2027,3,29,22);assert.equal(events({...cairo,dhikr:false},dst,dst+3*864e5-36e5).length,15)

@@ -1,11 +1,12 @@
-import '@fontsource-variable/noto-sans-arabic'
+import '@fontsource-variable/alexandria'
+import '@fontsource/amiri-quran/arabic-400.css'
 import '@fontsource/amiri/arabic-400.css'
 import '@fontsource/amiri/arabic-700.css'
 import './style.css'
-import {House,BookOpen,Sunrise,Sun,Sunset,Moon,MoonStar,ChartNoAxesColumn,Settings,Sparkles,BookMarked,CalendarDays,ArrowLeft,Flower2,Check,CloudSun,ChevronLeft,X,Undo2,Target,Sprout,CloudMoon,NotebookPen,Heart,Bookmark,Plus,Minus,ChevronRight,HandHeart,MapPin,Bell,BellRing,Play,Pause,Download,Upload,Share,Type,Clock} from 'lucide'
+import {House,BookOpen,Sunrise,Sun,Sunset,Moon,MoonStar,ChartNoAxesColumn,Settings,Sparkles,BookMarked,CalendarDays,ArrowLeft,Flower2,Check,CloudSun,ChevronLeft,X,Undo2,Target,Sprout,CloudMoon,NotebookPen,Heart,Bookmark,Plus,Minus,ChevronRight,HandHeart,MapPin,Bell,BellRing,Play,Pause,Download,Upload,Share,Type,Clock,Maximize,Minimize,ChevronDown,ArrowRight} from 'lucide'
 import {pages,chapters,verse,periods,adhkar,reflections,dayKey,newDay,completed,suggest,pace} from './data.js'
 import {prayers,times,nearest,cities,methods,distance} from './prayer.js'
-import {styles,byPage,pageFont,palette,lines,fit} from './mushaf.js'
+import {styles,byPage,pageFont,validStyle,lines,fit} from './mushaf.js'
 
 const app=document.querySelector('#app'), modal=document.querySelector('dialog')
 const key='rafiq.v1'
@@ -13,6 +14,7 @@ const defaults={days:{},goal:4,page:1,size:30,dark:false,mushaf:'madina',loc:nul
 let state=structuredClone(defaults)
 let warning=false
 try{const old=JSON.parse(localStorage.getItem(key));Object.assign(state,old);state.push={...defaults.push,...old?.push}}catch{warning=true}
+if(state.mushaf!==validStyle(state.mushaf)){state.mushaf='madina';save()}
 let today,day,view='home',period=0,pos=0,reader,session=null,lastFinish=null
 const zone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone
 let tz=zone()
@@ -46,7 +48,7 @@ refresh()
 function save(){
  try{localStorage.setItem(key,JSON.stringify(state))}catch{warning=true}
 }
-const num=n=>n.toLocaleString('ar-EG')
+const num=n=>n.toLocaleString('ar-EG-u-nu-latn')
 const icon=(i,size=21)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${i.map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')}</svg>`
 const btn=(action,content,cls='',label='')=>`<button data-action="${action}" class="${cls}" ${label?'aria-label="'+label+'" title="'+label+'"':''}>${content}</button>`
 const small=(action,i,label)=>btn(action,icon(i,20),'small',label)
@@ -57,8 +59,8 @@ ${btn('home','<img src="./mark.svg" alt="">رفيق','logo')}
 <nav>${navs.map(([id,name,i])=>btn(id,icon(i)+name,view===id?'active':'')).join('')}</nav>
 <div class="row controls">${small('dark',state.dark?Sun:Moon,'تبديل المظهر')}${small('settings',Settings,'الإعدادات')}</div>
 </div></header>`
-const date=()=>new Date().toLocaleDateString('ar-EG-u-ca-islamic-umalqura',{weekday:'long',day:'numeric',month:'long',year:'numeric'})
-const clock=t=>t.toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'})
+const date=()=>new Date().toLocaleDateString('ar-EG-u-ca-islamic-umalqura-nu-latn',{weekday:'long',day:'numeric',month:'long',year:'numeric'})
+const clock=t=>t.toLocaleTimeString('ar-EG-u-nu-latn',{hour:'numeric',minute:'2-digit'})
 const left=t=>{const m=Math.max(1,Math.ceil((t-Date.now())/60000)),h=Math.floor(m/60);return 'باقي '+(h?num(h)+' س'+(m%60?' و':''):'')+(m%60||!h?num(m%60)+' د':'')}
 const friday=(i,t)=>i===1&&(t??logical()).getDay()===5?'الجمعة':prayers[i]
 const title=(i,s,extra='')=>`<div class="row heading"><h2>${icon(i,24)}${s}</h2>${extra}</div>`
@@ -71,7 +73,7 @@ function home(){
  <div class="row"><h2>${icon(BookOpen,24)}وِرد القرآن اليومي</h2>${btn('settings',icon(Target,16)+' تعديل الهدف','goal')}</div>
  <h3>سورة ${first.name}</h3>
  <div class="meta">${icon(Bookmark,17)} الصفحة ${num(state.page)} <span>•</span> الجزء ${num(first.juz)}</div>
- <div class="row progress"><span>${done?'أتممت وِرد اليوم':num(day.read)+' من '+num(state.goal)+' صفحات'}</span><b>${num(Math.min(100,Math.floor(day.read/state.goal*100)))}٪</b></div>
+ <div class="row progress"><span>${done?'أتممت وِرد اليوم':num(day.read)+' من '+num(state.goal)+' صفحات'}</span><b>${num(Math.min(100,Math.floor(day.read/state.goal*100)))}%</b></div>
  ${bar(day.read,state.goal)}
  ${btn('read',(done?'اقرأ المزيد':state.page===1&&!day.read?'ابدأ القراءة':'واصل القراءة')+icon(ArrowLeft,20),'primary gold')}
  </div></section>
@@ -82,7 +84,7 @@ function home(){
  <div><strong>أذكار ${p}</strong>${k===now&&n<total?'<b class="now">وقتها دلوقتي</b>':''}<div class="sub">${n===total?'اكتملت':num(n)+' من '+num(total)+' أذكار'}</div></div>
  <span class="start">${n===total?'مراجعة':day.counts[k].some(Boolean)?'تابع':'ابدأ'}${icon(ChevronLeft,16)}</span>`,'period')
  }).join('')}</section>
- <section class="card prayers">${title(HandHeart,t&&next.i===0&&+next.t!==+t[0]&&dayKey(logical())!==dayKey()?'صلوات '+logical().toLocaleDateString('ar-EG',{weekday:'long'}):'صلواتي',`<span class="badge">${num(day.prayers.length)} من ٥</span>`)}
+ <section class="card prayers">${title(HandHeart,t&&next.i===0&&+next.t!==+t[0]&&dayKey(logical())!==dayKey()?'صلوات '+logical().toLocaleDateString('ar-EG-u-nu-latn',{weekday:'long'}):'صلواتي',`<span class="badge">${num(day.prayers.length)} من 5</span>`)}
  <div class="prayerlist">${prayers.map((p,i)=>{
  const checked=day.prayers.includes(i),active=!!t&&+next.t===+t[i]
  return btn('pray'+i,icon([Sunrise,Sun,CloudSun,Sunset,CloudMoon][i],26)+friday(i)+(t?'<small>'+clock(t[i])+'</small>':'')+'<i>'+(checked?icon(Check,16):'')+'</i>',(checked?'checked':'')+(active?' soon':''),p+(checked?'، تمّت':'، تسجيل الصلاة'))
@@ -94,45 +96,104 @@ function reflection(){
  return `<section class="card reflection">${title(Sprout,'وقفة تدبّر',btn('note',icon(NotebookPen,18)+(day.note?'خاطرتي':'اكتب خاطرة'),'link'))}
  <div class="arabic">﴿ ${verse(s,a)} ﴾</div><small>سورة ${name} · الآية ${num(a)}</small><p>${prompt}</p></section>`
 }
-const flow=page=>pages[page].map(v=>
- (v.id===1?`<h3>سورة ${v.name}</h3>`+([1,9].includes(v.sura)?'':'<div>'+verse(1,1)+'</div>'):'')+v.text+' <span>'+(state.mushaf==='large'?num(v.id):'﴿'+num(v.id)+'﴾')+'</span> ').join('')
-const exact=(page,font)=>lines(page).map(l=>!l?'':l[0]==='S'?`<h3>سورة ${chapters[l.slice(1)-1].name}</h3>`:l==='B'?`<div class="basmala">${verse(1,1)}</div>`:
- `<div class="ql"><span style="font-family:${font};${palette(state.mushaf,page,state.dark)}">${[...l].map(c=>'<i>'+c+'</i>').join('')}</span></div>`).join('')
+const heading=name=>`<h3 class="surah"><b>سورة ${name}</b></h3>`
+const basmala=()=>`<div class="basmala">${verse(1,1)}</div>`
+const marker=n=>`<bdi class="ayah${n>=100?' wide':''}" dir="ltr">${num(n)}</bdi>`
+function flow(page){
+ return pages[page].map(v=>
+  (v.id===1?heading(v.name)+([1,9].includes(v.sura)?'':basmala()):'')+
+  v.text+'&nbsp;'+marker(v.id)+' ').join('')
+}
+function exact(page,font){
+ let index=0
+ return lines(page).map(line=>{
+  if(line.startsWith('S'))return heading(chapters[Number(line.slice(1))-1].name)
+  if(line==='B')return basmala()
+  const words=[...line].map(c=>c==='*'?marker(pages[page][index++].id):'<i>'+c+'</i>').join('')
+  return `<div class="ql"><span style="font-family:${font}">${words}</span></div>`
+ }).join('')
+}
+let focusMode=false
 function read(){
- const first=pages[reader][0]
- return `<div class="row pagehead"><h1>المصحف</h1><div class="row controls">${btn('mushaf',icon(Type)+'شكل المصحف','help')}${btn('jump',icon(BookMarked)+'انتقل إلى','help')}</div></div>
- <section class="card reader">
- <div class="row"><strong>سورة ${first.name} · الجزء ${num(first.juz)}</strong><div class="row controls">${byPage(state.mushaf)?'':small('minus',Minus,'تصغير الخط')+small('plus',Plus,'تكبير الخط')}</div></div>
- <div id="page" class="${byPage(state.mushaf)?'mushaf':'quran arabic '+state.mushaf}" ${byPage(state.mushaf)?'':`style="font-size:${state.size}px"`}>${state.mushaf==='amiri'?flow(reader):'<p class="wait">بنفتح الصفحة…</p>'}</div>
- <div class="row">${reader>1?small('prev',ChevronRight,'الصفحة السابقة'):'<span></span>'}صفحة ${num(reader)} من ٦٠٤${reader<604?small('next',ChevronLeft,'الصفحة التالية'):'<span></span>'}</div>
- <div class="finish">${reader===state.page?btn('finish',icon(Check)+'أتممت الصفحة'+(reader===604?'':'، تابع'),'primary'):btn('setpage',icon(Bookmark)+'اجعلها بداية وِردي','primary')}${reader!==state.page?btn('read','العودة إلى وِردي','link'):lastFinish?btn('unfinish',icon(Undo2,17)+'تراجع عن آخر صفحة','link'):''}
- <small>وِرد اليوم · ${num(day.read)} / ${num(state.goal)}</small></div>
+ const first=pages[reader][0],active=reader===state.page
+ const flip=(step,iconType,text)=>`<button class="turn" data-action="${step}" aria-label="${text}" ${(step==='next'?reader===604:reader===1)?'disabled':''}>${icon(iconType,23)}</button>`
+ return `<section class="reader" aria-label="المصحف">
+ <div class="booktop"><div class="row">
+ ${small('home',ArrowRight,'العودة إلى يومي')}
+ ${btn('jump',`<span>سورة ${first.name}</span>${icon(ChevronDown,16)}<small>الجزء ${num(first.juz)} · صفحة ${num(reader)}</small>`,'jump','انتقل إلى سورة أو صفحة')}
+ <div class="controls">${small('dark',state.dark?Sun:Moon,'تبديل المظهر')}${small('mushaf',Type,'شكل المصحف')}${small('focus',Maximize,'ملء الشاشة')}</div>
+ </div></div>
+ <div class="paper">
+ <div class="folio"><span>سورة ${first.name}</span><span>الجزء ${num(first.juz)}</span></div>
+ <div class="pagearea" tabindex="0" aria-label="نص الصفحة">
+ <div id="page" class="quran amiri" style="font-size:${state.size}px">${flow(reader)}</div>
+ </div>
+ <div class="pagenum">${btn('jump',num(reader),'','صفحة '+num(reader)+' من 604')}</div>
+ </div>
+ <div class="bookbottom">
+ <div class="row">
+ ${flip('prev',ChevronRight,'الصفحة السابقة')}
+ <div class="reading">
+ ${active?btn('finish',icon(Check,18)+'أتممت الصفحة','primary'):btn('setpage',icon(Bookmark,18)+'اجعلها بداية وِردي','primary')}
+ <div><small>وِرد اليوم <bdi dir="ltr">${num(day.read)} / ${num(state.goal)}</bdi></small>
+ ${!active?btn('read','العودة للوِرد','link'):lastFinish?btn('unfinish',icon(Undo2,14)+'تراجع','link','تراجع عن آخر صفحة'):''}</div>
+ </div>
+ ${flip('next',ChevronLeft,'الصفحة التالية')}
+ </div></div>
+ ${btn('focus',icon(Minimize,18),'leaveFocus','إنهاء ملء الشاشة')}
  </section>`
 }
+let readerObserver
 async function drawPage(){
- const box=document.querySelector('#page'),page=reader,style=state.mushaf,dark=state.dark
+ const box=document.querySelector('#page'),page=reader,style=state.mushaf
  if(!box||style==='amiri')return
  try{
- const font=await pageFont(style,page,dark)
- if(byPage(style))await pageFont('large').catch(()=>{})
- if(!box.isConnected)return
- if(byPage(style)){box.innerHTML=exact(page,font);fit(box)}else box.innerHTML=flow(page)
- // الصفحتين اللي بعدها بيتحمّلوا بدري، فالتقليب سريع وبيشتغل من غير نت
- if(byPage(style))for(const n of [page+1,page+2])if(n<=604)pageFont(style,n,dark).catch(()=>{})
+  const font=await pageFont(style,page)
+  if(!box.isConnected||box.parentElement.scrollTop>0)return
+  if(!byPage(style)){box.className='quran large';return}
+  const area=box.parentElement
+  box.className='mushaf'
+  const accessible=box.innerHTML
+  box.innerHTML=exact(page,font)
+  for(const row of box.children)row.setAttribute('aria-hidden','true')
+  const text=document.createElement('div')
+  text.className='accessible'
+  text.innerHTML=accessible
+  box.append(text)
+  area.scrollTop=0
+  fit(box)
+  readerObserver=new ResizeObserver(()=>fit(box))
+  readerObserver.observe(area)
+  document.fonts.ready.then(()=>{if(box.isConnected)fit(box)})
+  for(const n of [page+1,page+2])if(n<=604)pageFont(style,n).catch(()=>{})
  }catch{
- if(!box.isConnected)return
- box.className='quran arabic amiri';box.style.fontSize=state.size+'px'
- box.innerHTML='<p class="wait">الصفحة دي محتاجة نت أول مرة بس. دي بالخط الأميري لحد ما النت يرجع.</p>'+flow(page)
+  if(box.isConnected)toast('الخط غير متاح حاليًا، فتحنا الصفحة بالخط الأميري')
  }
 }
-addEventListener('resize',()=>{const b=document.querySelector('.mushaf');if(b)fit(b)})
+function setFocus(on){
+ focusMode=on
+ document.documentElement.classList.toggle('focusMode',on)
+ if(!on&&document.fullscreenElement)document.exitFullscreen().catch(()=>{})
+ if(on&&document.fullscreenEnabled)document.documentElement.requestFullscreen().catch(()=>{})
+}
+document.addEventListener('fullscreenchange',()=>{
+ if(!document.fullscreenElement&&focusMode)setFocus(false)
+})
+document.addEventListener('keydown',e=>{
+ if(view!=='read'||modal.open||e.altKey||e.ctrlKey||e.metaKey)return
+ if(e.key==='Escape'&&focusMode)setFocus(false)
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+  e.preventDefault()
+  document.querySelector('.turn[data-action="'+(e.key==='ArrowLeft'?'next':'prev')+'"]')?.click()
+ }
+})
 function dhikr(){
  const list=adhkar(period),[limit,phrase,source]=list[pos], count=day.counts[period][pos]||0
  return `<div class="pagehead row"><h1>الأذكار</h1>${small('home',X,'العودة لليوم')}</div>
  <div class="tabs">${periods.map((p,k)=>btn('start'+k,icon(k?MoonStar:Sunrise)+'أذكار '+p,k===period?'active':'')).join('')}</div>
  <section class="card counter"><div class="row">${pos?small('back',ChevronRight,'الذكر السابق'):'<span></span>'}الذكر ${num(pos+1)} من ${num(list.length)}${pos<list.length-1?small('forward',ChevronLeft,'الذكر التالي'):'<span></span>'}</div>
  <div class="arabic" style="font-size:${state.size}px">${phrase}</div><small>${source}</small>
- ${btn(count===limit?'advance':'count',`<strong>${count===limit?icon(Check,32):num(count)+' / '+num(limit)}</strong>${count===limit?completed(day,period)===list.length?'تمّ':'التالي':'اضغط للعدّ'}`,'disk')}
+ ${btn(count===limit?'advance':'count',`<strong>${count===limit?icon(Check,32):'<bdi dir="ltr">'+num(count)+' / '+num(limit)+'</bdi>'}</strong>${count===limit?completed(day,period)===list.length?'تمّ':'التالي':'اضغط للعدّ'}`,'disk')}
  ${btn('auto',icon(running?Pause:Play,18)+(running?'وقّف العدّ':'عدّ تلقائي'),'help')}
  <div class="speeds">${['هادي','عادي','سريع'].map((n,i)=>btn('speed'+i,n,state.speed===i?'active':'')).join('')}</div>
  ${count?btn('undo',icon(Undo2,17)+'تراجع','link'):''}
@@ -144,16 +205,19 @@ function history(){
  return `<div class="pagehead"><h1>رحلتي</h1>آخر سبعة أيام</div>
  <section class="card history"><div><b>اليوم</b><b>صفحات</b><b>الصباح</b><b>المساء</b><b>الصلاة</b></div>
  ${days.map(t=>{const d=state.days[dayKey(t)]??newDay()
- return `<div><b>${t.toLocaleDateString('ar-EG',{weekday:'long'})}</b><span>${num(d.read)}</span><span>${num(completed(d,0))}/٧</span><span>${num(completed(d,1))}/٧</span><span>${num(d.prayers.length)}/٥</span></div>`}).join('')}</section>
+ return `<div><b>${t.toLocaleDateString('ar-EG-u-nu-latn',{weekday:'long'})}</b><span>${num(d.read)}</span><span dir="ltr">${num(completed(d,0))}/7</span><span dir="ltr">${num(completed(d,1))}/7</span><span dir="ltr">${num(d.prayers.length)}/5</span></div>`}).join('')}</section>
  <section class="card notes">${title(NotebookPen,'خواطري',btn('note','خاطرة اليوم','link'))}
  ${Object.entries(state.days).reverse().filter(([,d])=>d.note).map(([date,d])=>'<article><small>'+date+'</small><p>'+escapeText(d.note)+'</p></article>').join('')||'هنا هتلاقي خواطر التدبّر اللي كتبتها.'}</section>`
 }
 function escapeText(text){const el=document.createElement('div');el.textContent=text;return el.innerHTML}
 function render(){
+ readerObserver?.disconnect()
+ if(view!=='read'&&focusMode)setFocus(false)
+ state.mushaf=validStyle(state.mushaf)
  document.querySelector('meta[name=theme-color]').content=state.dark?'#172c29':'#ffffff'
  document.documentElement.dataset.view=view
  document.documentElement.classList.toggle('dark',state.dark)
- app.innerHTML=header()+'<main class="wrap">'+(warning?'<p>التخزين غير متاح. تقدّمك مش هيتحفظ بعد الإغلاق.</p>':'')+({home,read,dhikr,history}[view]())+'</main>'
+ app.innerHTML=(view==='read'?'':header())+'<main class="wrap">'+(warning?'<p>التخزين غير متاح. تقدّمك مش هيتحفظ بعد الإغلاق.</p>':'')+({home,read,dhikr,history}[view]())+'</main>'
  if(view==='read')drawPage()
 }
 function popup(name,body){
@@ -183,7 +247,7 @@ let timer
 modal.addEventListener('close',()=>clearInterval(timer))
 function pause(){
  const end=Date.now()+60000
- popup('دقيقة هدوء','<p>سيب اللي في إيدك وخد نفس هادي. استغفر ربنا، واختار حاجة مفيدة تعملها بعد الدقيقة دي.</p><h1 id="clock">٦٠</h1>'+btn('start'+currentPeriod(),'ابدأ بذكر واحد','primary'))
+ popup('دقيقة هدوء','<p>سيب اللي في إيدك وخد نفس هادي. استغفر ربنا، واختار حاجة مفيدة تعملها بعد الدقيقة دي.</p><h1 id="clock">60</h1>'+btn('start'+currentPeriod(),'ابدأ بذكر واحد','primary'))
  clearInterval(timer)
  timer=setInterval(()=>{
  const t=Math.ceil((end-Date.now())/1000),el=document.querySelector('#clock')
@@ -249,13 +313,11 @@ function prayerPopup(problem=''){
  <small>المواعيد محسوبة، وممكن تفرق دقيقة أو اتنين عن أذان المسجد اللي جنبك.</small>`)
 }
 // ---------- شكل المصحف ----------
-async function mushafPopup(){
- popup('شكل المصحف',styles.map(([id,name,about],i)=>btn('style'+i,`<div><strong>${name}</strong><small>${about}</small></div><span class="sample ${id}" data-style="${id}">${byPage(id)?'':verse(1,1)}</span>`,'choice '+(state.mushaf===id?'chosen':''))).join('')+'<small>الأشكال التلاتة الأولى محتاجة نت أول ما تفتح الصفحة، وبعدها بتتحفظ على الموبايل.</small>')
- for(const el of modal.querySelectorAll('[data-style]')){
- const id=el.dataset.style
- if(id==='amiri')continue
- pageFont(id,1,state.dark).then(font=>{el.style.cssText=`font-family:${font};${palette(id,1,state.dark)}`;if(byPage(id))el.innerHTML=[...lines(1)[1]].slice(0,4).map(c=>'<i>'+c+'</i>').join('')},()=>{el.textContent='محتاج نت'})
- }
+function mushafPopup(){
+ const choices=styles.map(([id,name,about],i)=>
+  btn('style'+i,`<div><strong>${name}</strong><small>${about}</small></div>${state.mushaf===id?icon(Check):''}`,'choice '+(state.mushaf===id?'chosen':''))).join('')
+ const sizing=byPage(state.mushaf)?'':`<div class="row sizecontrol">${small('minus',Minus,'تصغير الخط')}<span>حجم الخط · ${num(state.size)}</span>${small('plus',Plus,'تكبير الخط')}</div>`
+ popup('شكل المصحف',choices+sizing+'<p>خط المدينة والخط العثماني بيتحمّلوا عند أول استخدام. لو الخط مش متاح، تقدر تقرأ بالخط الأميري.</p>')
 }
 // ---------- الإشعارات ----------
 const canPush=()=>web&&'serviceWorker' in nav&&'PushManager' in window&&'Notification' in window
@@ -329,7 +391,7 @@ async function restore(file){
  for(const [k,d] of Object.entries(s.days))if(/^\d{4}-\d{1,2}-\d{1,2}$/.test(k))days[k]={...newDay(),read:int(d.read,0,9999,0),
  prayers:prayers.map((_,i)=>i).filter(i=>d.prayers?.includes(i)),counts:[0,1].map(p=>adhkar(p).map(([n],i)=>int(d.counts?.[p]?.[i],0,n,0))),
  events:(Array.isArray(d.events)?d.events:[]).filter(e=>int(e?.action,0,2,-1)>=0&&int(e?.time,0,23,-1)>=0).map(({action,time})=>({action,time})),note:String(d.note??'').slice(0,3000)}
- Object.assign(state,{days,goal:int(s.goal,1,604,4),page:int(s.page,1,604,1),size:int(s.size,20,46,30),dark:!!s.dark,mushaf:styles.some(([id])=>id===s.mushaf)?s.mushaf:'madina'})
+ Object.assign(state,{days,goal:int(s.goal,1,604,4),page:int(s.page,1,604,1),size:int(s.size,20,46,30),dark:!!s.dark,mushaf:validStyle(s.mushaf)})
  refresh();save();modal.close();render();toast('رجّعنا سجلك: '+num(Object.keys(days).length)+' يوم')
  }catch{toast('الملف ده مش نسخة من رفيق، ومغيّرناش حاجة.')}
 }
@@ -392,10 +454,11 @@ document.addEventListener('click',event=>{
  let scroll=false,notice=''
  if(!['auto','count','plus','minus','dark'].includes(action)&&!action.startsWith('speed'))stopAuto()
  switch(action){
+ case 'focus':return setFocus(!focusMode)
  case 'close':modal.close();return
  case 'settings':return popup('الإعدادات',`<form id="settings"><label>هدف الوِرد اليومي بالصفحات<input name="goal" type="number" inputmode="numeric" required min="1" max="604" value="${state.goal}"></label><button class="primary">حفظ الهدف</button></form><hr>
  ${btn('prayer',icon(MapPin)+'مواعيد الصلاة والمكان','help')}${btn('push',icon(Bell)+'الإشعارات','help')}${btn('mushaf',icon(Type)+'شكل المصحف','help')}${btn('backups',icon(Download)+'نسخة احتياطية','help')}
- <p>تقدّمك وخواطرك على المتصفح ده بس. اليوم بيتغيّر مع الفجر${state.loc?'':' (الساعة ٤ لحد ما تحدّد مكانك)'}.</p><small>نص المصحف من موسوعة القرآن الكريم عبر <a href="https://github.com/risan/quran-json">Quran JSON</a> بترخيص <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. صفحات وخطوط مصحف المدينة من مجمع الملك فهد عبر <a href="https://quran.foundation">Quran Foundation</a>. الأذكار مختارات ومصدر كل ذكر تحته.</small>`)
+ <p>تقدّمك وخواطرك على المتصفح ده بس. اليوم بيتغيّر مع الفجر${state.loc?'':' (الساعة 4 لحد ما تحدّد مكانك)'}.</p><small>نص المصحف من موسوعة القرآن الكريم عبر <a href="https://github.com/risan/quran-json">Quran JSON</a> بترخيص <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. صفحات وخطوط مصحف المدينة من مجمع الملك فهد عبر <a href="https://quran.foundation">Quran Foundation</a>. الأذكار مختارات ومصدر كل ذكر تحته.</small>`)
  case 'note':return popup('خاطرة اليوم',`<p>${reflections[logical().getDay()][3]}</p><form id="note"><textarea name="note" rows="5" maxlength="3000" aria-label="خاطرتك">${escapeText(day.note||'')}</textarea><button class="primary">حفظ الخاطرة</button></form>`)
  case 'jump':return popup('انتقل إلى',`<form id="jump"><label>السورة<select>${chapters.map(({name,page},i)=>`<option value="${page}" ${pages[reader][0].sura===i+1?'selected':''}>${name}</option>`).join('')}</select></label><label>رقم الصفحة<input name="page" type="number" inputmode="numeric" required min="1" max="604" value="${reader}"></label><button class="primary">عرض الصفحة</button></form>`)
  case 'help':return help()
@@ -427,7 +490,7 @@ document.addEventListener('click',event=>{
  if(allDone())go('home')
  else start(period)
  scroll=true;break
- case 'plus':case 'minus':state.size=Math.min(46,Math.max(20,state.size+(action==='plus'?2:-2)));break
+ case 'plus':case 'minus':state.size=Math.min(46,Math.max(20,state.size+(action==='plus'?2:-2)));save();render();return mushafPopup()
  case 'prev':reader--;scroll=true;break
  case 'next':reader++;scroll=true;break
  case 'setpage':state.page=reader;lastFinish=null;scroll=true;break
@@ -440,7 +503,10 @@ document.addEventListener('click',event=>{
  if(lastFinish){day.read=Math.max(0,day.read-1);reader=state.page=lastFinish;lastFinish=null}
  scroll=true;break
  default:
- if(action.startsWith('style'))state.mushaf=styles[k][0]
+ if(action.startsWith('style')){
+  state.mushaf=styles[k][0]
+  if(!byPage(state.mushaf)){save();render();return mushafPopup()}
+ }
  if(action.startsWith('pray'))day.prayers=day.prayers.includes(k)?day.prayers.filter(i=>i!==k):[...day.prayers,k]
  }
  modal.close();save();render()

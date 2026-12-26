@@ -14,8 +14,9 @@
   "author": "",
   "type": "module",
   "dependencies": {
-    "@fontsource-variable/noto-sans-arabic": "^6.0.0",
+    "@fontsource-variable/alexandria": "^6.0.0",
     "@fontsource/amiri": "^6.0.0",
+    "@fontsource/amiri-quran": "^6.0.0",
     "adhan": "^4.4.6",
     "lucide": "^1.96.0",
     "playwright-core": "^1.66.1",
