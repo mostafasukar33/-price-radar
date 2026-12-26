@@ -39,10 +39,10 @@ export function fit(box){
  const widths=rows.map(r=>r.firstElementChild.getBoundingClientRect().width)
  const widest=Math.max(...widths)
  const count=box.querySelectorAll(':scope > :not(.accessible)').length
- const height=area.clientHeight/count
+ const height=(area.clientHeight-3)/count
  // Measure intrinsic widths after removing justification from the previous pass.
  const size=Math.min(100*(box.clientWidth-2)/widest,Math.max(height/1.73,area.clientWidth>area.clientHeight?20:15),count<15?56:46)
  box.style.fontSize=size+'px'
- box.style.setProperty('--line',Math.max(1.73*size,Math.min(height,2.22*size))+'px')
+ box.style.setProperty('--line',Math.max(1.73*size,Math.min(height,(count<15?2.65:3)*size))+'px')
  rows.forEach((row,i)=>row.classList.toggle('full',widths[i]*size/100>box.clientWidth*.84))
 }

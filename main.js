@@ -3,6 +3,7 @@ import '@fontsource/amiri-quran/arabic-400.css'
 import '@fontsource/amiri/arabic-400.css'
 import '@fontsource/amiri/arabic-700.css'
 import './style.css'
+import {bindTurns} from './turn.js'
 import {House,BookOpen,Sunrise,Sun,Sunset,Moon,MoonStar,ChartNoAxesColumn,Settings,Sparkles,BookMarked,CalendarDays,ArrowLeft,Flower2,Check,CloudSun,ChevronLeft,X,Undo2,Target,Sprout,CloudMoon,NotebookPen,Heart,Bookmark,Plus,Minus,ChevronRight,HandHeart,MapPin,Bell,BellRing,Play,Pause,Download,Upload,Share,Type,Clock,Maximize,Minimize,ChevronDown,ArrowRight} from 'lucide'
 import {pages,chapters,verse,periods,adhkar,reflections,dayKey,newDay,completed,suggest,pace} from './data.js'
 import {prayers,times,nearest,cities,methods,distance} from './prayer.js'
@@ -113,79 +114,142 @@ function exact(page,font){
   return `<div class="ql"><span style="font-family:${font}">${words}</span></div>`
  }).join('')
 }
-let focusMode=false
-function read(){
- const first=pages[reader][0],active=reader===state.page
- const flip=(step,iconType,text)=>`<button class="turn" data-action="${step}" aria-label="${text}" ${(step==='next'?reader===604:reader===1)?'disabled':''}>${icon(iconType,23)}</button>`
- return `<section class="reader" aria-label="المصحف">
- <div class="booktop"><div class="row">
+function barTop(){
+ const first=pages[reader][0]
+ return `<div class="row">
  ${small('home',ArrowRight,'العودة إلى يومي')}
- ${btn('jump',`<span>سورة ${first.name}</span>${icon(ChevronDown,16)}<small>الجزء ${num(first.juz)} · صفحة ${num(reader)}</small>`,'jump','انتقل إلى سورة أو صفحة')}
- <div class="controls">${small('dark',state.dark?Sun:Moon,'تبديل المظهر')}${small('mushaf',Type,'شكل المصحف')}${small('focus',Maximize,'ملء الشاشة')}</div>
- </div></div>
- <div class="paper">
- <div class="folio"><span>سورة ${first.name}</span><span>الجزء ${num(first.juz)}</span></div>
- <div class="pagearea" tabindex="0" aria-label="نص الصفحة">
- <div id="page" class="quran amiri" style="font-size:${state.size}px">${flow(reader)}</div>
- </div>
- <div class="pagenum">${btn('jump',num(reader),'','صفحة '+num(reader)+' من 604')}</div>
- </div>
- <div class="bookbottom">
- <div class="row">
- ${flip('prev',ChevronRight,'الصفحة السابقة')}
+ ${btn('jump',`<span>سورة ${first.name}</span>${icon(ChevronDown,16)}<small>الجزء ${first.juz} · صفحة ${reader}</small>`,'jump','انتقل إلى سورة أو صفحة')}
+ <div class="controls">${small('dark',state.dark?Sun:Moon,'تبديل المظهر')}${small('mushaf',Type,'شكل المصحف')}${document.fullscreenEnabled?small('focus',document.fullscreenElement?Minimize:Maximize,'تبديل ملء الشاشة'):''}</div>
+ </div>`
+}
+function barBottom(){
+ return `<div class="row">
+ <button class="turn" data-action="prev" aria-label="الصفحة السابقة" ${reader===1?'disabled':''}>${icon(ChevronRight,23)}</button>
  <div class="reading">
- ${active?btn('finish',icon(Check,18)+'أتممت الصفحة','primary'):btn('setpage',icon(Bookmark,18)+'اجعلها بداية وِردي','primary')}
- <div><small>وِرد اليوم <bdi dir="ltr">${num(day.read)} / ${num(state.goal)}</bdi></small>
- ${!active?btn('read','العودة للوِرد','link'):lastFinish?btn('unfinish',icon(Undo2,14)+'تراجع','link','تراجع عن آخر صفحة'):''}</div>
+ ${btn('jump','صفحة '+reader+' من 604 '+icon(ChevronDown,15),'jumpPage')}
+ <div><small>وِرد اليوم <bdi dir="ltr">${day.read} / ${state.goal}</bdi></small>
+ ${lastFinish?btn('unfinish',icon(Undo2,14)+'تراجع','link','تراجع عن احتساب صفحة '+lastFinish):''}</div>
  </div>
- ${flip('next',ChevronLeft,'الصفحة التالية')}
- </div></div>
- ${btn('focus',icon(Minimize,18),'leaveFocus','إنهاء ملء الشاشة')}
+ ${btn('next',icon(ChevronLeft,23),'turn',reader===604?'نهاية المصحف':'الصفحة التالية')}
+ </div>`
+}
+function read(){
+ return `<section class="reader" aria-label="المصحف">
+ <div class="booktop">${barTop()}</div>
+ <div class="book" aria-label="المس وسط الصفحة لإظهار الأدوات، أو اسحب إلى اليمين للتقدّم" tabindex="0">
+ <div class="fold" hidden></div></div>
+ <div class="bookbottom">${barBottom()}</div>
  </section>`
 }
-let readerObserver
-async function drawPage(){
- const box=document.querySelector('#page'),page=reader,style=state.mushaf
- if(!box||style==='amiri')return
+let readerObserver,turns,hideTimer
+function toolsVisible(show){
+ const root=document.querySelector('.reader')
+ if(!root)return
+ clearTimeout(hideTimer)
+ root.classList.toggle('tools',show)
+ if(show)hideTimer=setTimeout(()=>{
+  if(modal.open||root.matches(':has(button:focus-visible)'))return
+  toolsVisible(false)
+ },4800)
+}
+function formatTools(){
+ document.querySelector('.booktop').innerHTML=barTop()
+ document.querySelector('.bookbottom').innerHTML=barBottom()
+}
+function mountSheet(sheet,page){
+ const verses=pages[page], label=verses.at(-1).name
+ sheet.className='paper'
+ sheet.dataset.page=page
+ sheet.innerHTML=`<div class="folio"><span>الجزء ${verses[0].juz}</span><span>سورة ${label}</span></div>
+ <div class="pagearea" aria-label="نص الصفحة"><div class="pageText quran amiri" style="font-size:${state.size}px">${flow(page)}</div></div>
+ <div class="pagenum"><span>${page}</span></div>`
+}
+async function loadSheet(sheet,page,style){
+ const box=sheet.querySelector('.pageText')
+ if(style==='amiri')return
  try{
   const font=await pageFont(style,page)
   if(!box.isConnected||box.parentElement.scrollTop>0)return
-  if(!byPage(style)){box.className='quran large';return}
-  const area=box.parentElement
-  box.className='mushaf'
+  if(!byPage(style)){box.className='pageText quran large';return}
   const accessible=box.innerHTML
+  box.className='pageText mushaf'
   box.innerHTML=exact(page,font)
   for(const row of box.children)row.setAttribute('aria-hidden','true')
   const text=document.createElement('div')
   text.className='accessible'
   text.innerHTML=accessible
   box.append(text)
-  area.scrollTop=0
   fit(box)
-  readerObserver=new ResizeObserver(()=>fit(box))
-  readerObserver.observe(area)
   document.fonts.ready.then(()=>{if(box.isConnected)fit(box)})
-  for(const n of [page+1,page+2])if(n<=604)pageFont(style,n).catch(()=>{})
  }catch{
-  if(box.isConnected)toast('الخط غير متاح حاليًا، فتحنا الصفحة بالخط الأميري')
+  // The local rendering stays readable even if the page font is unavailable.
+  sheet.dataset.fallback='true'
  }
 }
-function setFocus(on){
- focusMode=on
- document.documentElement.classList.toggle('focusMode',on)
- if(!on&&document.fullscreenElement)document.exitFullscreen().catch(()=>{})
- if(on&&document.fullscreenEnabled)document.documentElement.requestFullscreen().catch(()=>{})
+function arrange(){
+ const book=document.querySelector('.book')
+ for(const sheet of book.querySelectorAll('.paper')){
+  if(Math.abs(+sheet.dataset.page-reader)>1){
+   readerObserver.unobserve(sheet.querySelector('.pagearea'))
+   sheet.remove()
+  }
+ }
+ for(const step of [0,1,-1]){
+  const page=reader+step
+  if(page<1||page>604)continue
+  let sheet=book.querySelector('[data-page="'+page+'"]')
+  if(!sheet){
+   sheet=document.createElement('div')
+   mountSheet(sheet,page)
+   book.append(sheet)
+   readerObserver.observe(sheet.querySelector('.pagearea'))
+   loadSheet(sheet,page,state.mushaf)
+  }
+  sheet.dataset.step=step
+  sheet.inert=step!==0
+  sheet.setAttribute('aria-hidden',String(step!==0))
+  const box=sheet.querySelector('.pageText')
+  if(step===0)box.id='page'
+  else box.removeAttribute('id')
+  if(step!==0)box.parentElement.scrollTop=0
+ }
+}
+function credit(page){
+ day.counted??=[]
+ if(day.counted.includes(page))return
+ day.counted.push(page)
+ day.read++
+ lastFinish=page
+ record(2)
+}
+function drawPage(){
+ readerObserver=new ResizeObserver(entries=>{
+  for(const {target} of entries){
+   const box=target.querySelector('.mushaf')
+   if(box?.isConnected)fit(box)
+  }
+ })
+ arrange()
+ turns=bindTurns(document.querySelector('.book'),{
+  commit(step){
+   if(step===1)credit(reader)
+   reader+=step
+   state.page=reader
+   save()
+   toolsVisible(false)
+  },
+  controls(action){
+   if(action==='arrived'){arrange();formatTools();return}
+   toolsVisible(action==='show'||(action==='toggle'&&!document.querySelector('.reader.tools')))
+  },
+  end(){
+   credit(604);save();formatTools()
+   popup('آخر صفحة من المصحف','<p>مكانك محفوظ في صفحة 604.</p>'+btn('restart','ابدأ من الفاتحة','primary')+btn('home','العودة ليومي','link'))
+  }
+ })
 }
 document.addEventListener('fullscreenchange',()=>{
- if(!document.fullscreenElement&&focusMode)setFocus(false)
-})
-document.addEventListener('keydown',e=>{
- if(view!=='read'||modal.open||e.altKey||e.ctrlKey||e.metaKey)return
- if(e.key==='Escape'&&focusMode)setFocus(false)
- if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-  e.preventDefault()
-  document.querySelector('.turn[data-action="'+(e.key==='ArrowLeft'?'next':'prev')+'"]')?.click()
- }
+ if(view==='read')formatTools()
 })
 function dhikr(){
  const list=adhkar(period),[limit,phrase,source]=list[pos], count=day.counts[period][pos]||0
@@ -212,7 +276,9 @@ function history(){
 function escapeText(text){const el=document.createElement('div');el.textContent=text;return el.innerHTML}
 function render(){
  readerObserver?.disconnect()
- if(view!=='read'&&focusMode)setFocus(false)
+ turns?.dispose()
+ clearTimeout(hideTimer)
+ if(view!=='read'&&document.fullscreenElement)document.exitFullscreen().catch(()=>{})
  state.mushaf=validStyle(state.mushaf)
  document.querySelector('meta[name=theme-color]').content=state.dark?'#172c29':'#ffffff'
  document.documentElement.dataset.view=view
@@ -322,7 +388,7 @@ function mushafPopup(){
  const choices=styles.map(([id,name,about],i)=>
   btn('style'+i,`<div><strong>${name}</strong><small>${about}</small></div>${state.mushaf===id?icon(Check):''}`,'choice '+(state.mushaf===id?'chosen':''))).join('')
  const sizing=byPage(state.mushaf)?'':`<div class="row sizecontrol">${small('minus',Minus,'تصغير الخط')}<span>حجم الخط · ${num(state.size)}</span>${small('plus',Plus,'تكبير الخط')}</div>`
- popup('شكل المصحف',choices+sizing+'<p>خط المدينة والخط العثماني بيتحمّلوا عند أول استخدام. لو الخط مش متاح، تقدر تقرأ بالخط الأميري.</p>')
+ popup('شكل المصحف',choices+sizing+'<p>المس منتصف الصفحة لإظهار الأدوات أو إخفائها، واسحب لليمين للصفحة التالية. مكانك بيتحفظ تلقائيًا.</p><p>خط المدينة والخط العثماني بيتحمّلوا عند أول استخدام. لو الخط مش متاح، تقدر تقرأ بالخط الأميري.</p>')
 }
 // ---------- الإشعارات ----------
 const canPush=()=>web&&'serviceWorker' in nav&&'PushManager' in window&&'Notification' in window
@@ -394,6 +460,7 @@ async function restore(file){
  if(app!=='rafiq'||typeof s?.days!=='object')throw 0
  const days={}
  for(const [k,d] of Object.entries(s.days))if(/^\d{4}-\d{1,2}-\d{1,2}$/.test(k))days[k]={...newDay(),read:int(d.read,0,9999,0),
+ counted:[...new Set((Array.isArray(d.counted)?d.counted:[]).filter(n=>int(n,1,604,0)))],
  prayers:prayers.map((_,i)=>i).filter(i=>d.prayers?.includes(i)),counts:[0,1].map(p=>adhkar(p).map(([n],i)=>int(d.counts?.[p]?.[i],0,n,0))),
  events:(Array.isArray(d.events)?d.events:[]).filter(e=>int(e?.action,0,2,-1)>=0&&int(e?.time,0,23,-1)>=0).map(({action,time})=>({action,time})),note:String(d.note??'').slice(0,3000)}
  Object.assign(state,{days,goal:int(s.goal,1,604,4),page:int(s.page,1,604,1),size:int(s.size,20,46,30),dark:!!s.dark,mushaf:validStyle(s.mushaf)})
@@ -433,15 +500,24 @@ function count(){
 }
 const finished=name=>popup(name,'<p>تقبّل الله منك</p>'+btn('home','العودة ليومي','primary')+btn('close','متابعة','link'))
 // ---------- التنقل ----------
+function updateResume(){
+ if(!!state.resume!==(view==='read')){
+  state.resume=view==='read'
+  save()
+ }
+}
 function go(v){
  if(v!==view)window.history.pushState({view:v},'')
  view=v
+ updateResume()
 }
-window.history.replaceState({view:'home'},'')
+const historyWasReader=state.resume&&window.history.state?.view==='read'
+if(!historyWasReader)window.history.replaceState({view:'home'},'')
 window.addEventListener('popstate',e=>{
  stopAuto()
  if(modal.open){modal.close();return window.history.pushState({view},'')}
  view=e.state?.view??'home'
+ updateResume()
  if(view==='read')reader=state.page
  render();window.scrollTo(0,0)
 })
@@ -456,10 +532,14 @@ document.addEventListener('click',event=>{
  const action=event.target.closest('button')?.dataset.action
  if(!action||rollover())return
  const k=Number(action.at(-1))
- let scroll=false,notice=''
+ let scroll=false
  if(!['auto','count','plus','minus','dark'].includes(action)&&!action.startsWith('speed'))stopAuto()
  switch(action){
- case 'focus':return setFocus(!focusMode)
+ case 'focus':
+  toolsVisible(false)
+  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})
+  else document.documentElement.requestFullscreen?.().catch(()=>{})
+  return
  case 'close':modal.close();return
  case 'settings':return popup('الإعدادات',`<form id="settings"><label>هدف الوِرد اليومي بالصفحات<input name="goal" type="number" inputmode="numeric" required min="1" max="604" value="${state.goal}"></label><button class="primary">حفظ الهدف</button></form><hr>
  ${btn('prayer',icon(MapPin)+'مواعيد الصلاة والمكان','help')}${btn('push',icon(Bell)+'الإشعارات','help')}${btn('mushaf',icon(Type)+'شكل المصحف','help')}${btn('backups',icon(Download)+'نسخة احتياطية','help')}
@@ -496,17 +576,17 @@ document.addEventListener('click',event=>{
  else start(period)
  scroll=true;break
  case 'plus':case 'minus':state.size=Math.min(46,Math.max(20,state.size+(action==='plus'?2:-2)));save();render();return mushafPopup()
- case 'prev':reader--;scroll=true;break
- case 'next':reader++;scroll=true;break
- case 'setpage':state.page=reader;lastFinish=null;scroll=true;break
- case 'finish':
- day.read++;record(2);lastFinish=reader
- if(reader===604)notice='أتممت آخر صفحة من المصحف'
- else if(day.read===state.goal)notice='أتممت وِرد اليوم'
- reader=state.page=reader%604+1;scroll=true;break
+ case 'prev':return turns.turn(-1)
+ case 'next':return turns.turn(1)
+ case 'restart':state.page=reader=1;break
  case 'unfinish':
- if(lastFinish){day.read=Math.max(0,day.read-1);reader=state.page=lastFinish;lastFinish=null}
- scroll=true;break
+ if(lastFinish){
+  day.counted=day.counted.filter(page=>page!==lastFinish)
+  day.read=Math.max(0,day.read-1)
+  lastFinish=null
+  save();formatTools();toolsVisible(true)
+ }
+ return
  default:
  if(action.startsWith('style')){
   state.mushaf=styles[k][0]
@@ -517,19 +597,8 @@ document.addEventListener('click',event=>{
  modal.close();save();render()
  if(scroll)window.scrollTo(0,0)
  if(action==='reflect')document.querySelector('.reflection').scrollIntoView()
- if(notice)finished(notice)
+
 })
-// التقليب بالصباع زي المصحف: اسحب لليمين للصفحة اللي بعدها
-let touch=null
-document.addEventListener('touchstart',e=>{touch=e.touches.length===1&&e.target.closest('.reader')?e.touches[0]:null},{passive:true})
-document.addEventListener('touchend',e=>{
- if(!touch||view!=='read'||modal.open)return
- const t=e.changedTouches[0],dx=t.clientX-touch.clientX,dy=t.clientY-touch.clientY
- touch=null
- if(Math.abs(dx)<70||Math.abs(dy)>50)return
- const to=reader+(dx>0?1:-1)
- if(to>=1&&to<=604){reader=to;render();window.scrollTo(0,0)}
-},{passive:true})
 document.addEventListener('change',e=>{
  if(e.target.matches('#jump select'))e.target.form.elements.page.value=e.target.value
  if(e.target.id==='restore'&&e.target.files[0])restore(e.target.files[0])
@@ -540,7 +609,7 @@ document.addEventListener('submit',e=>{
  const data=new FormData(e.target)
  if(e.target.id==='settings')state.goal=+data.get('goal')
  if(e.target.id==='note')day.note=data.get('note').trim()
- if(e.target.id==='jump'){reader=+data.get('page');window.scrollTo(0,0)}
+ if(e.target.id==='jump'){state.page=reader=+data.get('page');window.scrollTo(0,0)}
  if(e.target.id==='push'){state.push.pray=data.has('pray');state.push.dhikr=data.has('dhikr');quietSync()}
  modal.close()
  if(e.target.id==='place'){
@@ -551,6 +620,16 @@ document.addEventListener('submit',e=>{
  }
  save();render()
 })
-if(/^#dhikr[01]$/.test(location.hash)){const h=location.hash;window.history.replaceState({view:'home'},'',location.pathname);open(h)}else render()
+if(/^#(home|dhikr[01])$/.test(location.hash)){
+ const h=location.hash
+ window.history.replaceState({view:'home'},'',location.pathname)
+ open(h)
+}else{
+ if(state.resume){
+  if(historyWasReader)view='read'
+  else go('read')
+ }
+ render()
+}
 autoLocate()
 quietSync()
