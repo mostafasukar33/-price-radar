@@ -1,6 +1,7 @@
 import {existsSync} from 'node:fs'
 import {VitePWA} from 'vite-plugin-pwa'
 export default {
+  build:{target:"es2022"},
   base:'./',
   define:{__LOCAL_MADINA__:existsSync('public/madina/604.jpg')},
   plugins:[VitePWA({

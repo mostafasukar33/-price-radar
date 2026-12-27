@@ -4,7 +4,7 @@ import {starts} from './mushaf.js'
 // تقسيم الصفحات زي مصحف المدينة المطبوع (starts = رقم أول آية في كل صفحة)
 export const pages = Array.from({length:605},()=>[])
 let at=0,current=0
-export const chapters = quran.map(({id,name,verses,total_verses})=>{
+export const chapters = quran.map(({id,name,verses,total_verses,type})=>{
   if(verses.length!==total_verses) throw Error(name)
   let first
   for (const verse of verses){
@@ -12,7 +12,7 @@ export const chapters = quran.map(({id,name,verses,total_verses})=>{
     first??=current
     pages[current].push({...verse,name,sura:id,juz:findJuz(id,verse.id)})
   }
-  return {name,page:first}
+  return {name,type,total:total_verses,page:first}
 })
 export const verse = (s,a)=>quran[s-1].verses[a-1].text
 export const periods=['الصباح','المساء']

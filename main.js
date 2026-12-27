@@ -1,3 +1,8 @@
+import {reader as mountReader} from './reader.js'
+import {load,persist,parse,key} from './storage.js'
+import {plan,ayat,switchTrack} from './book.js'
+import {settings as plans} from './settings.js'
+let active
 import {showPrint} from './madina.js'
 import '@fontsource-variable/alexandria'
 import '@fontsource/amiri-quran/arabic-400.css'
@@ -5,17 +10,16 @@ import '@fontsource/amiri/arabic-400.css'
 import '@fontsource/amiri/arabic-700.css'
 import './style.css'
 import {bindTurns} from './turn.js'
-import {House,BookOpen,Sunrise,Sun,Sunset,Moon,MoonStar,ChartNoAxesColumn,Settings,Sparkles,BookMarked,CalendarDays,ArrowLeft,Flower2,Check,CloudSun,ChevronLeft,X,Undo2,Target,Sprout,CloudMoon,NotebookPen,Heart,Bookmark,Plus,Minus,ChevronRight,HandHeart,MapPin,Bell,BellRing,Play,Pause,Download,Upload,Share,Type,Clock,Maximize,Minimize,ChevronDown,ArrowRight} from 'lucide'
+import {List,Headphones,House,BookOpen,Sunrise,Sun,Sunset,Moon,MoonStar,ChartNoAxesColumn,Settings,Sparkles,BookMarked,CalendarDays,ArrowLeft,Flower2,Check,CloudSun,ChevronLeft,X,Undo2,Target,Sprout,CloudMoon,NotebookPen,Heart,Bookmark,Plus,Minus,ChevronRight,HandHeart,MapPin,Bell,BellRing,Play,Pause,Download,Upload,Share,Type,Clock,Maximize,Minimize,ChevronDown,ArrowRight} from 'lucide'
 import {pages,chapters,verse,periods,adhkar,reflections,dayKey,newDay,completed,suggest,pace} from './data.js'
 import {prayers,times,nearest,cities,methods,distance} from './prayer.js'
 import {styles,byPage,pageFont,validStyle,lines,fit} from './mushaf.js'
 
 const app=document.querySelector('#app'), modal=document.querySelector('dialog')
-const key='rafiq.v1'
 const defaults={days:{},goal:4,page:1,size:30,dark:false,mushaf:'madina',loc:null,method:'auto',push:{on:false,pray:true,dhikr:true},speed:1,digits:'ar'}
-let state=structuredClone(defaults)
-let warning=false
-try{const old=JSON.parse(localStorage.getItem(key));Object.assign(state,old);state.push={...defaults.push,...old?.push}}catch{warning=true}
+const loaded=await load()
+let state={...defaults,...loaded.state,push:{...defaults.push,...loaded.state.push}}
+let warning=loaded.warning
 if(state.mushaf!==validStyle(state.mushaf)){state.mushaf='madina';save()}
 let today,day,view='home',period=0,pos=0,reader,session=null,lastFinish=null
 const zone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -48,7 +52,18 @@ function refresh(){
 }
 refresh()
 function save(){
- try{localStorage.setItem(key,JSON.stringify(state))}catch{warning=true}
+ persist(state,()=>{warning=true;toast('تعذّر حفظ التقدم، صدّر نسخة من بياناتك')})
+}
+function finish(){
+ rollover()
+ const {goal,done}=plan(state,logical())
+ if(state.review)day.review=(day.review||0)+1
+ else day.read++
+ record(2)
+ const last=state.page===604
+ state.page=state.page%604+1
+ if(last)state.deadline=''
+ return last?'أتممت آخر صفحة من المصحف':done+1===goal?'أتممت وِرد اليوم':''
 }
 const num=n=>n.toLocaleString('ar-EG-u-nu-latn')
 const icon=(i,size=21)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${i.map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')}</svg>`
@@ -67,20 +82,31 @@ const left=t=>{const m=Math.max(1,Math.ceil((t-Date.now())/60000)),h=Math.floor(
 const friday=(i,t)=>i===1&&(t??logical()).getDay()===5?'الجمعة':prayers[i]
 const title=(i,s,extra='')=>`<div class="row heading"><h2>${icon(i,24)}${s}</h2>${extra}</div>`
 function home(){
- const first=pages[state.page][0], done=day.read>=state.goal, t=at(logical()), next=nextPrayer(), now=currentPeriod()
+ const first=ayat[state.last],{done:n,goal,end,left:remaining}=plan(state,logical()),done=n>=goal
+ const portion=i=>Math.floor(goal/5)+(i<goal%5?1:0)
+ const t=at(logical()), next=nextPrayer(), now=currentPeriod()
  return `<div class="row welcome"><div><h1>السّلام عليكم</h1><div class="date">${icon(CalendarDays,17)}${date()}</div></div>
  ${btn('help',icon(Sparkles,19)+'محتاج دفعة','help')}</div>
- ${install()}${next?`<button data-action="prayer" class="next">${icon(Clock,24)}<div><strong>${friday(next.i,next.t)} ${clock(next.t)}</strong><span>${left(next.t)}</span></div><em>${icon(MapPin,15)}${escapeText(state.loc.name)}</em></button>`:`<section class="card locate"><strong>${icon(MapPin,22)}مواعيد الصلاة في مكانك</strong><p>المواعيد والأذكار هتتظبط لوحدها على مكانك.</p>${btn('locate','استخدم موقعي','primary')}${btn('prayer','اختار مدينتك','link')}</section>`}
  <section class="hero"><div class="heroContent">
- <div class="row"><h2>${icon(BookOpen,24)}وِرد القرآن اليومي</h2>${btn('settings',icon(Target,16)+' تعديل الهدف','goal')}</div>
+ <div class="row"><h2>${icon(BookOpen,24)}${state.review?'وِرد المراجعة':'وِرد القرآن اليومي'}</h2>${btn('plans',icon(Target,16)+' خطتي','goal')}</div>
  <h3>سورة ${first.name}</h3>
- <div class="meta">${icon(Bookmark,17)} الصفحة ${num(state.page)} <span>•</span> الجزء ${num(first.juz)}</div>
- <div class="row progress"><span>${done?'أتممت وِرد اليوم':num(day.read)+' من '+num(state.goal)+' صفحات'}</span><b>${num(Math.min(100,Math.floor(day.read/state.goal*100)))}%</b></div>
- ${bar(day.read,state.goal)}
- ${btn('read',(done?'اقرأ المزيد':state.page===1&&!day.read?'ابدأ القراءة':'واصل القراءة')+icon(ArrowLeft,20),'primary gold')}
+ <div class="meta">${icon(Bookmark,17)} الآية ${num(first.id)} <span>•</span> ص ${num(first.p)} <span>•</span> الجزء ${num(first.juz)}</div>
+ <div class="row progress"><span>${done?'أتممت وِرد اليوم':num(n)+' من '+num(goal)+' صفحات'}</span><b>${num(Math.min(100,Math.floor(n/goal*100)))}٪</b></div>
+ ${bar(n,goal)}
+ ${btn('read',(done?'اقرأ المزيد':state.last===1&&!n?'ابدأ القراءة':'واصل القراءة')+icon(ArrowLeft,20),'primary gold')}
  </div></section>
+ <section class="route card"><div class="row"><div><strong>${state.review?'ختمة المراجعة':'ختمة القراءة'}</strong> · <bdi>${num(605-remaining)} / 604</bdi></div>${btn('track',state.review?'القراءة':'المراجعة', 'link')}</div>
+ ${bar(605-remaining,604)}
+ <div class="row"><small>الختم المتوقع · ${new Date(end+'T12:00:00').toLocaleDateString('ar-EG',{day:'numeric',month:'long'})}</small>
+ ${first.p!==state.page?btn('return','وِردي · ص '+num(state.page),'link'):btn('plans','تنظيم الوِرد','link')}</div>
+ ${state.divide?'<div class="distribution">'+prayers.map((name,i)=>'<small>'+name+' · '+num(portion(i))+'</small>').join('')+'</div>':''}</section>
+ <section class="shortcuts" aria-label="أدوات المصحف">
+ ${btn('index',icon(List)+'الفهرس')}${btn('favorites',icon(Bookmark)+'علاماتي')}${btn('playHere',icon(Headphones)+'استماع')}
+ </section>
+ ${install()}${next?`<button data-action="prayer" class="next">${icon(Clock,24)}<div><strong>${friday(next.i,next.t)} ${clock(next.t)}</strong><span>${left(next.t)}</span></div><em>${icon(MapPin,15)}${escapeText(state.loc.name)}</em></button>`:`<section class="card locate"><strong>${icon(MapPin,22)}مواعيد الصلاة في مكانك</strong><p>المواعيد والأذكار هتتظبط لوحدها على مكانك.</p>${btn('locate','استخدم موقعي','primary')}${btn('prayer','اختار مدينتك','link')}</section>`}
  <div class="grid"><section class="card">${title(Flower2,'أذكار اليوم',btn('dhikr','كل الأذكار'+icon(ChevronLeft,16),'link'))}
- ${periods.map((p,k)=>{
+ ${[now,1-now].map(k=>{
+ const p=periods[k]
  const total=adhkar(k).length,n=completed(day,k)
  return btn('start'+k,`<span class="tile ${k?'night':''}">${icon(k?MoonStar:Sunrise,27)}</span>
  <div><strong>أذكار ${p}</strong>${k===now&&n<total?'<b class="now">وقتها دلوقتي</b>':''}<div class="sub">${n===total?'اكتملت':num(n)+' من '+num(total)+' أذكار'}</div></div>
@@ -245,6 +271,7 @@ function drawPage(){
   commit(step){
    if(step===1)credit(reader)
    reader+=step
+   state.last=pages[reader][0].index
    state.page=reader
    save()
    toolsVisible(false)
@@ -260,7 +287,7 @@ function drawPage(){
  })
 }
 document.addEventListener('fullscreenchange',()=>{
- if(view==='read')formatTools()
+ if(view==='read'&&!active)formatTools()
 })
 function dhikr(){
  const list=adhkar(period),[limit,phrase,source]=list[pos], count=day.counts[period][pos]||0
@@ -280,12 +307,14 @@ function history(){
  return `<div class="pagehead"><h1>رحلتي</h1>آخر سبعة أيام</div>
  <section class="card history"><div><b>اليوم</b><b>صفحات</b><b>الصباح</b><b>المساء</b><b>الصلاة</b></div>
  ${days.map(t=>{const d=state.days[dayKey(t)]??newDay()
- return `<div><b>${t.toLocaleDateString('ar-EG-u-nu-latn',{weekday:'long'})}</b><span>${num(d.read)}</span><span dir="ltr">${num(completed(d,0))}/7</span><span dir="ltr">${num(completed(d,1))}/7</span><span dir="ltr">${num(d.prayers.length)}/5</span></div>`}).join('')}</section>
+ return `<div><b>${t.toLocaleDateString('ar-EG-u-nu-latn',{weekday:'long'})}</b><span>${num(d.read+(d.review||0))}</span><span dir="ltr">${num(completed(d,0))}/7</span><span dir="ltr">${num(completed(d,1))}/7</span><span dir="ltr">${num(d.prayers.length)}/5</span></div>`}).join('')}</section>
  <section class="card notes">${title(NotebookPen,'خواطري',btn('note','خاطرة اليوم','link'))}
  ${Object.entries(state.days).reverse().filter(([,d])=>d.note).map(([date,d])=>'<article><small>'+date+'</small><p>'+escapeText(d.note)+'</p></article>').join('')||'هنا هتلاقي خواطر التدبّر اللي كتبتها.'}</section>`
 }
 function escapeText(text){const el=document.createElement('div');el.textContent=text;return el.innerHTML}
 function render(){
+ active?.destroy()
+ active=null
  readerObserver?.disconnect()
  turns?.dispose()
  clearTimeout(hideTimer)
@@ -294,12 +323,18 @@ function render(){
  document.querySelector('meta[name=theme-color]').content=view==='read'?(state.dark?'#0e222b':'#e4f5fd'):state.dark?'#172c29':'#ffffff'
  document.documentElement.dataset.view=view
  document.documentElement.classList.toggle('dark',state.dark)
+ if(view==='read'&&!state.classic){
+  document.documentElement.dataset.view='interactive'
+  active=mountReader(app,state,save,finish,logical)
+  return
+ }
  app.innerHTML=(view==='read'?'':header())+'<main class="wrap">'+(warning?'<p>التخزين غير متاح. تقدّمك مش هيتحفظ بعد الإغلاق.</p>':'')+({home,read,dhikr,history}[view]())+'</main>'
  if(view==='read')drawPage()
 }
 function popup(name,body){
  modal.innerHTML='<div class="row heading"><h2>'+name+'</h2>'+small('close',X,'إغلاق')+'</div>'+body
  if(!modal.open)modal.showModal()
+ modal.scrollTop=0
 }
 function start(k){
  period=k
@@ -313,7 +348,7 @@ function record(action){
  }
 }
 function help(){
- const {action,learned}=suggest(state.days,day,state.goal,new Date().getHours(),currentPeriod())
+ const {action,learned}=suggest(state.days,{...day,read:plan(state,logical()).done},plan(state,logical()).goal,new Date().getHours(),currentPeriod())
  const options=['اذكر الله مع أذكار الصباح','اذكر الله مع أذكار المساء','اقرأ صفحة من وِردك','خد دقيقة للتدبّر']
  popup('محتاج دفعة؟',`<p>${learned?'بناءً على اختياراتك في الوقت ده من اليوم':'خطوة مناسبة لوقتك وتقدّمك النهارده'}</p>
  ${btn(['start0','start1','read','reflect'][action],icon(Sparkles)+options[action],'primary')}
@@ -337,7 +372,8 @@ function rollover(){
  stopAuto()
  // لو بيقرا في المصحف وقت دخول الفجر: اليوم يتغيّر وهو مكانه في نفس الصفحة
  const reading=view==='read',page=reader
- refresh();modal.close()
+ refresh();if(active){active.update();return false}
+ modal.close()
  if(reading)reader=page
  else view='home'
  render();return true
@@ -349,7 +385,15 @@ document.addEventListener('visibilitychange',()=>{
  if(!rollover()&&view==='home'&&!modal.open)render()
  autoLocate()
 })
-window.addEventListener('storage',e=>{if(e.key===key&&e.newValue){state={...defaults,...JSON.parse(e.newValue)};refresh();render()}})
+window.addEventListener('storage',e=>{
+ if(e.key!==key||!e.newValue)return
+ try{
+  const next=parse(e.newValue)
+  if(active&&next.review===state.review&&!next.classic){
+   next.last=state.last;Object.assign(state,next);refresh();active.update()
+  }else{state={...defaults,...next};refresh();render()}
+ }catch{warning=true}
+})
 
 function toast(text){
  document.querySelector('.toast')?.remove()
@@ -397,9 +441,9 @@ function prayerPopup(problem=''){
 // ---------- شكل المصحف ----------
 function mushafPopup(){
  const choices=styles.map(([id,name,about],i)=>
-  btn('style'+i,`<div><strong>${name}</strong><small>${about}</small></div>${state.mushaf===id?icon(Check):''}`,'choice '+(state.mushaf===id?'chosen':''))).join('')
- const sizing=state.mushaf==='scan'?'':byPage(state.mushaf)?`<div class="row sizecontrol"><span>أرقام الآيات</span><div class="tabs digits">${btn('digits0','١٢٣',state.digits==='ar'?'active':'')}${btn('digits1','123',state.digits==='ar'?'':'active')}</div></div>`:`<div class="row sizecontrol">${small('minus',Minus,'تصغير الخط')}<span>حجم الخط · ${num(state.size)}</span>${small('plus',Plus,'تكبير الخط')}</div>`
- popup('شكل المصحف',choices+sizing+'<p>المس منتصف الصفحة لإظهار الأدوات أو إخفائها، واسحب لليمين للصفحة التالية. مكانك بيتحفظ تلقائيًا.</p><p>صور النسخة المطبوعة من <a href="https://archive.org/details/UAZRAQMADINAHLARGHAFS" target="_blank" rel="noopener noreferrer">مصحف المدينة الأزرق</a> وبتتحمّل أثناء القراءة. لو الصورة أو الخط مش متاحين، النص هيفتح بالخط الأميري.</p>')
+  btn('style'+i,`<div><strong>${name}</strong><small>${about}</small></div>${state.classic&&state.mushaf===id?icon(Check):''}`,'choice '+(state.classic&&state.mushaf===id?'chosen':''))).join('')
+ const sizing=!state.classic||state.mushaf==='scan'?'':byPage(state.mushaf)?`<div class="row sizecontrol"><span>أرقام الآيات</span><div class="tabs digits">${btn('digits0','١٢٣',state.digits==='ar'?'active':'')}${btn('digits1','123',state.digits==='ar'?'':'active')}</div></div>`:`<div class="row sizecontrol">${small('minus',Minus,'تصغير الخط')}<span>حجم الخط · ${num(state.size)}</span>${small('plus',Plus,'تكبير الخط')}</div>`
+ popup('شكل المصحف',btn('interactive',icon(BookOpen)+'القارئ التفاعلي · الفهرس والتلاوة','primary')+choices+sizing+'<p>المس منتصف الصفحة لإظهار الأدوات أو إخفائها، واسحب لليمين للصفحة التالية. مكانك بيتحفظ تلقائيًا.</p><p>صور النسخة المطبوعة من <a href="https://archive.org/details/UAZRAQMADINAHLARGHAFS" target="_blank" rel="noopener noreferrer">مصحف المدينة الأزرق</a> وبتتحمّل أثناء القراءة. لو الصورة أو الخط مش متاحين، النص هيفتح بالخط الأميري.</p>')
 }
 // ---------- الإشعارات ----------
 const canPush=()=>web&&'serviceWorker' in nav&&'PushManager' in window&&'Notification' in window
@@ -458,24 +502,18 @@ function installSteps(){
 }
 // ---------- النسخة الاحتياطية ----------
 async function backup(){
- const {push,...rest}=state, name='rafiq-'+dayKey()+'.json'
+ const {push,loc,method,noInstall,...rest}=state, name='rafiq-'+dayKey()+'.json'
  const file=new File([JSON.stringify({app:'rafiq',v:1,state:rest})],name,{type:'application/json'})
  try{if(nav.canShare?.({files:[file]})){await nav.share({files:[file]});return}}catch(e){if(e.name==='AbortError')return}
  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click()
  setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
-const int=(x,min,max,or)=>Number.isInteger(x)&&x>=min&&x<=max?x:or
 async function restore(file){
  try{
- const {app,state:s}=JSON.parse(await file.text())
- if(app!=='rafiq'||typeof s?.days!=='object')throw 0
- const days={}
- for(const [k,d] of Object.entries(s.days))if(/^\d{4}-\d{1,2}-\d{1,2}$/.test(k))days[k]={...newDay(),read:int(d.read,0,9999,0),
- counted:[...new Set((Array.isArray(d.counted)?d.counted:[]).filter(n=>int(n,1,604,0)))],
- prayers:prayers.map((_,i)=>i).filter(i=>d.prayers?.includes(i)),counts:[0,1].map(p=>adhkar(p).map(([n],i)=>int(d.counts?.[p]?.[i],0,n,0))),
- events:(Array.isArray(d.events)?d.events:[]).filter(e=>int(e?.action,0,2,-1)>=0&&int(e?.time,0,23,-1)>=0).map(({action,time})=>({action,time})),note:String(d.note??'').slice(0,3000)}
- Object.assign(state,{days,goal:int(s.goal,1,604,4),page:int(s.page,1,604,1),size:int(s.size,20,46,30),dark:!!s.dark,digits:s.digits==='en'?'en':'ar',mushaf:validStyle(s.mushaf)})
- refresh();save();modal.close();render();toast('رجّعنا سجلك: '+num(Object.keys(days).length)+' يوم')
+  const next=parse(await file.text())
+  const {loc,method,push,noInstall}=state
+  state={...defaults,...next,loc,method,push,noInstall,resume:false}
+  refresh();save();modal.close();render();toast('رجّعنا سجلك · '+num(Object.keys(state.days).length)+' يوم')
  }catch{toast('الملف ده مش نسخة من رفيق، ومغيّرناش حاجة.')}
 }
 // ---------- العدّ ----------
@@ -552,8 +590,19 @@ document.addEventListener('click',event=>{
   else document.documentElement.requestFullscreen?.().catch(()=>{})
   return
  case 'close':modal.close();return
- case 'settings':return popup('الإعدادات',`<form id="settings"><label>هدف الوِرد اليومي بالصفحات<input name="goal" type="number" inputmode="numeric" required min="1" max="604" value="${state.goal}"></label><button class="primary">حفظ الهدف</button></form><hr>
- ${btn('prayer',icon(MapPin)+'مواعيد الصلاة والمكان','help')}${btn('push',icon(Bell)+'الإشعارات','help')}${btn('mushaf',icon(Type)+'شكل المصحف','help')}${btn('backups',icon(Download)+'نسخة احتياطية','help')}
+ case 'index':case 'favorites':case 'playHere':
+ state.classic=false
+ go('read');save();modal.close();render();active.open(action);return
+ case 'plans':return plans(state,next=>{
+  const {loc,method,push,noInstall}=state
+  state={...defaults,...next,loc,method,push,noInstall,resume:false}
+  refresh();save();modal.close();render();toast('تمت الاستعادة')
+ },logical())
+ case 'track':switchTrack(state);state.classic=false;break
+ case 'return':state.last=pages[state.page][0].index;go('read');scroll=true;break
+ case 'interactive':state.classic=false;break
+ case 'settings':return popup('الإعدادات',`<form id="settings"><label>هدف الوِرد اليومي بالصفحات<input name="goal" type="number" inputmode="numeric" required min="1" max="604" value="${state.goal}"></label><button class="primary">حفظ هدف ثابت</button></form><hr>
+ ${btn('plans',icon(Target)+'الختمات والمزامنة','help')}${btn('prayer',icon(MapPin)+'مواعيد الصلاة والمكان','help')}${btn('push',icon(Bell)+'الإشعارات','help')}${btn('mushaf',icon(Type)+'شكل المصحف','help')}${btn('backups',icon(Download)+'نسخة احتياطية','help')}
  <p>تقدّمك وخواطرك على المتصفح ده بس. اليوم بيتغيّر مع الفجر${state.loc?'':' (الساعة 4 لحد ما تحدّد مكانك)'}.</p><small>نص المصحف من موسوعة القرآن الكريم عبر <a href="https://github.com/risan/quran-json">Quran JSON</a> بترخيص <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. صفحات وخطوط مصحف المدينة من مجمع الملك فهد عبر <a href="https://quran.foundation">Quran Foundation</a>. الأذكار مختارات ومصدر كل ذكر تحته.</small>`)
  case 'note':return popup('خاطرة اليوم',`<p>${reflections[logical().getDay()][3]}</p><form id="note"><textarea name="note" rows="5" maxlength="3000" aria-label="خاطرتك">${escapeText(day.note||'')}</textarea><button class="primary">حفظ الخاطرة</button></form>`)
  case 'jump':return popup('انتقل إلى',`<form id="jump"><label>السورة<select>${chapters.map(({name,page},i)=>`<option value="${page}" ${pages[reader][0].sura===i+1?'selected':''}>${name}</option>`).join('')}</select></label><label>رقم الصفحة<input name="page" type="number" inputmode="numeric" required min="1" max="604" value="${reader}"></label><button class="primary">عرض الصفحة</button></form>`)
@@ -590,7 +639,7 @@ document.addEventListener('click',event=>{
  case 'digits0':case 'digits1':state.digits=k?'en':'ar';save();render();return mushafPopup()
  case 'prev':return turns.turn(-1)
  case 'next':return turns.turn(1)
- case 'restart':state.page=reader=1;break
+ case 'restart':state.last=state.page=reader=1;break
  case 'unfinish':
  if(lastFinish){
   day.counted=day.counted.filter(page=>page!==lastFinish)
@@ -601,8 +650,12 @@ document.addEventListener('click',event=>{
  return
  default:
  if(action.startsWith('style')){
+  if(state.review)switchTrack(state)
+  state.classic=true
+  reader=state.page
+  state.last=pages[state.page][0].index
   state.mushaf=styles[k][0]
-  if(!byPage(state.mushaf)){save();render();return mushafPopup()}
+  if(['large','amiri'].includes(state.mushaf)){save();render();return mushafPopup()}
  }
  if(action.startsWith('pray'))day.prayers=day.prayers.includes(k)?day.prayers.filter(i=>i!==k):[...day.prayers,k]
  }
@@ -619,9 +672,10 @@ document.addEventListener('submit',e=>{
  e.preventDefault()
  if(rollover())return
  const data=new FormData(e.target)
- if(e.target.id==='settings')state.goal=+data.get('goal')
+ if(e.target.id==='settings'){state.goal=+data.get('goal');state.deadline=''}
+ if(e.target.id==='plans'){state.goal=+data.get('goal');state.deadline=data.get('deadline');state.divide=data.has('divide')}
  if(e.target.id==='note')day.note=data.get('note').trim()
- if(e.target.id==='jump'){state.page=reader=+data.get('page');window.scrollTo(0,0)}
+ if(e.target.id==='jump'){state.page=reader=+data.get('page');state.last=pages[reader][0].index;window.scrollTo(0,0)}
  if(e.target.id==='push'){state.push.pray=data.has('pray');state.push.dhikr=data.has('dhikr');quietSync()}
  modal.close()
  if(e.target.id==='place'){
