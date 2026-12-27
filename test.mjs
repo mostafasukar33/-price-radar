@@ -60,3 +60,51 @@ assert.match(message(events(cairo,from-864e5,from).find(e=>e.i===1),cairo).title
 const dst=Date.UTC(2027,3,29,22);assert.equal(events({...cairo,dhikr:false},dst,dst+3*864e5-36e5).length,15)
 assert.ok(pace('سُبْحَانَ اللَّهِ وَبِحَمْدِهِ.')<2)
 console.log('Quran, date, dhikr and suggestions passed')
+import {rows,ayat,normalize,plan,switchTrack} from './book.js'
+import {parse} from './storage.js'
+import original from 'quran-json/dist/quran.json' with {type:'json'}
+const source=original.flatMap(s=>s.verses.map(v=>[s.id,v.id,v.text]))
+const rendered=[]
+const headers=[]
+let bismillah=0
+for(let p=1;p<=604;p++){
+ const lines=rows(p)
+ assert.ok(lines.length<=15)
+ let parts=[]
+ for(const line of lines){
+  if(line===0){bismillah++;continue}
+  if(line<0){headers.push(-line);continue}
+  assert.ok(line.length)
+  for(const {text,v,end} of line){
+   assert.equal(v.p,p)
+   parts.push(text)
+   if(end){rendered.push([v.sura,v.id,parts.join(' ')]);parts=[]}
+  }
+ }
+ assert.equal(parts.length,0)
+}
+assert.deepEqual(rendered,source)
+assert.deepEqual(headers,original.map(s=>s.id))
+assert.equal(bismillah,112)
+assert.equal(ayat.slice(1).filter(v=>v.rub>0).length,240)
+assert.equal(ayat.slice(1).filter(v=>v.sajda).length,15)
+assert.equal(normalize('ٱلۡحَمۡدُ ٢:٢٥٥'),'الحمد 2:255')
+const legacy=parse(JSON.stringify({days:{},page:42,goal:4,size:32,dark:true}))
+assert.equal(ayat[legacy.last].key,'2:253')
+switchTrack(legacy)
+assert.equal(legacy.page,1)
+switchTrack(legacy)
+assert.equal(legacy.page,42)
+assert.throws(()=>parse('{"page":0,"goal":4}'))
+assert.throws(()=>parse('{"page":1,"goal":4,"last":99999}'))
+legacy.deadline='2027-01-30'
+assert.equal(plan(legacy,new Date(2027,0,1)).goal,19)
+assert.equal(plan(legacy,new Date(2027,0,11)).goal,29)
+console.log('All 604 pages match the 6236 source verses. Legacy import, independent tracks and scheduling passed.')
+import {PageList} from 'quran-meta/hafs'
+for(let p=1;p<=604;p++){
+ const old=parse(JSON.stringify({days:{},page:p,goal:4}))
+ assert.equal(old.last,PageList[p])
+ const blue=parse(JSON.stringify({app:'rafiq',v:1,state:{days:{},page:p,goal:4,mushaf:'madina'}}))
+ assert.equal(blue.last,pages[p][0].index)
+}

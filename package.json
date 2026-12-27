@@ -1,12 +1,12 @@
 {
   "name": "rafiq",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "",
   "scripts": {
     "test": "node test.mjs",
     "build": "node prepare-madina.mjs && vite build && node portable.mjs",
     "dev": "vite",
-    "check": "npm test && npm run build && node check.mjs",
+    "check": "npm test && npm run build && node check.mjs && node check-reader.mjs",
     "test:push": "npm run build && node test-push.mjs",
     "deploy": "npm test && npm run build && wrangler deploy"
   },

@@ -38,7 +38,7 @@ try{
  await click('settings')
  await p.fill('[name=goal]','2')
  await p.locator('#settings button').click()
- await p.evaluate(()=>{const key='rafiq.v1',s=JSON.parse(localStorage.getItem(key));s.mushaf='tajweed';localStorage.setItem(key,JSON.stringify(s))})
+ await p.evaluate(()=>{const key='rafiq.v1',s=JSON.parse(localStorage.getItem(key));s.classic=true;s.mushaf='tajweed';localStorage.setItem(key,JSON.stringify(s))})
  await p.reload()
  await click('read')
  assert.equal((await get()).mushaf,'madina')
@@ -197,7 +197,7 @@ try{
  await tap('home');await q.clock.setSystemTime(new Date('2026-12-27T05:30:00+02:00'));await q.clock.runFor(31000)
  await tap('dhikr');assert.match(await q.innerText('.tabs .active'),/الصباح/)
  // دخول الفجر وهو بيقرا: بيفضل في نفس الصفحة والسجل يبدأ يوم جديد
- await tap('home');await tap('read')
+ await tap('home');await tap('settings');await tap('mushaf');await tap('style0');await tap('read')
  await q.keyboard.press('ArrowLeft');await q.clock.runFor(500)
  await q.keyboard.press('ArrowLeft');await q.clock.runFor(500)
  await q.clock.setSystemTime(new Date('2026-12-28T05:30:00+02:00'));await q.clock.runFor(31000)
