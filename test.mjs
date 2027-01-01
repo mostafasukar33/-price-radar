@@ -17,7 +17,7 @@ assert.equal(suggest({},day,4,18).action,1)
 const history=Object.fromEntries([1,2,3].map(i=>[i,{events:[{action:2,time:8}]}]))
 assert.deepEqual(suggest(history,day,4,9),{learned:true,action:2})
 day.counts[0]=adhkar(0).map(([n])=>n)
-assert.equal(completed(day,0),7)
+assert.equal(completed(day,0),10)
 assert.equal(completed(day,1),0)
 assert.equal(suggest({},day,4,9).action,2)
 day.read=4
@@ -108,3 +108,26 @@ for(let p=1;p<=604;p++){
  const blue=parse(JSON.stringify({app:'rafiq',v:1,state:{days:{},page:p,goal:4,mushaf:'madina'}}))
  assert.equal(blue.last,pages[p][0].index)
 }
+
+import {prepareDay,beadTotal,personal,target} from './adhkar.js'
+const oldSession={...newDay(),counts:[[3,3,3,1,1,3,100],[2]]}
+const saved=parse(JSON.stringify({goal:4,page:1,days:{'2026-12-26':oldSession}}))
+const migrated=saved.days['2026-12-26']
+assert.equal(target(migrated,0),7)
+prepareDay(migrated)
+assert.equal(target(migrated,0),10)
+assert.equal(completed(migrated,0),7)
+assert.equal(migrated.counts[1][0],2)
+assert.equal(beadTotal(migrated),0)
+assert.deepEqual(adhkar(2).slice(4,7).map(([n])=>n),[33,33,34])
+assert.deepEqual(adhkar(4).map(([n])=>n),[3,1,1,33,33,33,1])
+for(let k=0;k<personal;k++){
+ for(const [n,text,ref,title] of adhkar(k))assert.ok(n>0&&text.trim()&&ref.trim()&&title.trim())
+}
+for(const fields of [{stars:['3-40']},{custom:[{text:' ',limit:5}]},{beadGoal:-1},{beadIndex:45},{dhikrSize:120}]){
+ assert.throws(()=>parse(JSON.stringify({...saved,...fields})))
+}
+assert.deepEqual(parse(JSON.stringify({app:'rafiq',state:saved})),saved)
+migrated.bases[0]=1
+assert.throws(()=>parse(JSON.stringify(saved)))
+console.log('Adhkar targets, legacy counts and backup validation passed')

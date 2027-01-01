@@ -1,0 +1,134 @@
+:root{--paper:#f6f7f2;--line:#e1e7de;--green:#0b6859;--button:#0d6456;--shade:0 4px 16px #193d2f05}
+:root.dark{--paper:#0e1f1e;--line:#304541;--green:#94ddc0}
+button:focus-visible,summary:focus-visible{outline:3px solid #d99337;outline-offset:2px}
+button:disabled{cursor:default;opacity:.42}
+.wrap{width:min(1152px,92%)}
+header>.wrap{height:76px}
+nav button{font-size:14px;padding:10px 18px}
+header .small{border-radius:50%}
+.logo{font-size:40px}
+.welcome,.pagehead{margin:24px auto}
+.welcome h1,.pagehead h1{font-size:28px;line-height:1.65}
+.date{margin-top:2px}
+.dashboard{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:21px}
+.dashboard>*{min-width:0}
+.reading-block{display:flex;flex-direction:column;gap:13px}
+.hero{background-size:auto 100%;background-position:left -50px bottom;padding:24px 5%;flex:1}
+.hero:before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 30%,#105449 57%);z-index:-1}
+.heroContent{width:48%;max-width:288px}
+.hero h2{font-size:16px}
+.hero h3{font-size:40px;margin-top:9px}
+.hero .progress{font-size:13px;margin-top:16px}
+.hero .bar{height:6px;margin:6px auto 19px}
+.hero .goal{margin-right:10px;min-height:43px;padding:4px 13px}
+.hero .primary,.tasbih-card .primary{font-size:14px;min-height:44px;padding:8px 18px;min-width:0;gap:12px}
+.shortcuts{margin:0;gap:12px}
+.shortcuts button{min-height:53px}
+.dashboard .card{padding:21px 24px}
+.today-dhikr{display:flex;flex-direction:column}
+.today-dhikr .heading{margin-bottom:14px}
+.period{padding:0;flex:1;position:relative;overflow:hidden;border:none;isolation:isolate;min-height:108px}
+.period+.period{margin-top:13px}
+.landscape{position:absolute;inset:0;width:100%;height:100%;z-index:-1;transition:transform .4s}
+.period:hover .landscape{transform:scale(1.05)}
+.periodBody{padding:12px 0;margin-right:6%;width:47%}
+.period strong{font-size:18px;font-weight:700}
+.dawn{background:#fff2d2;color:#633b15;--ink:#bf6b20}
+.dusk{background:#e6dff4;color:#363363;--ink:#6662a2}
+.period:hover{color:var(--ink)}
+.period .bar{height:5px;margin:7px 0 0;background:color-mix(in srgb,currentColor 14%,transparent)}
+.period .bar i{background:var(--ink)}
+.period .sub{color:inherit;margin-top:4px;font-size:13px}
+.period .now{color:inherit;background:#ffffff89;font-size:11px;padding:0 9px;border-radius:20px;vertical-align:middle}
+.prayerlist{gap:10px}
+.prayerlist button{min-height:109px;font-size:14px;padding:8px 0;gap:5px}
+.prayerlist i{width:22px;height:22px}
+.placeHint,.next{font-size:13px;color:var(--muted);margin:14px auto 0}
+.next{border:0;padding:0;gap:8px}
+.next strong,.next span{font-size:13px}
+.tasbih-card{background:linear-gradient(115deg,#c8e7d8,#edf7ef 72%);isolation:isolate;overflow:hidden;position:relative;display:flex;flex-direction:column;align-items:start;justify-content:center;gap:18px}
+.dark .tasbih-card{background:linear-gradient(105deg,#244f44,#162e27)}
+.rosary{position:absolute;z-index:-1;left:-2%;width:52%;top:50%;transform:translateY(-46%)}
+.tasbih-card div{color:var(--green);font-size:14px}
+.tasbih-card b{font-size:32px;line-height:1.3;margin-left:5px}
+.dashboard .route{margin:0}
+.dashboard .route .bar{margin:16px 0}
+.route>button{margin-right:10px}
+.route .heading,.reflection .heading{margin-bottom:15px}
+@media(max-width:1110px){
+ .hero{background-size:auto 93%;background-position:left -75px bottom}
+ .hero:before{background:linear-gradient(90deg,transparent 27%,#105449 56%),linear-gradient(#105449 6%,transparent 27%)}
+ .heroContent{width:53%}
+ .dashboard{gap:14px}
+ .dashboard .card{padding:17px}
+ .periodBody{width:51%}
+ .period strong{font-size:16px}
+ nav button{padding:9px 12px}
+}
+@media(max-width:940px){
+ .dashboard{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+ .hero{padding:22px;background-position:left -84px bottom;background-size:auto 80%}
+ .hero:before{background:linear-gradient(90deg,transparent 22%,#105449 49%),linear-gradient(#105449 20%,transparent 51%)}
+ .heroContent{width:62%}
+ .hero .goal{padding:3px 8px;font-size:12px;margin-right:5px}
+ .hero .primary{padding-inline:12px}
+ .prayerlist{gap:5px}
+ .period .now{padding-inline:6px;margin-right:5px}
+ .periodBody{width:54%;margin-right:4%}
+ .period strong{font-size:15px}
+ .dashboard .heading h2,.tasbih-card h2{font-size:17px;gap:6px}
+ .link{font-size:13px}
+ nav button{font-size:13px;padding:8px;gap:5px}
+}
+@media(max-width:780px){
+ header>.wrap{height:62px}
+ .logo{font-size:32px}
+ .dashboard{grid-template-columns:1fr}
+ .hero{background-position:left -44px bottom;background-size:auto 100%}
+ .hero:before{background:linear-gradient(90deg,transparent 23%,#105449 51%)}
+ .heroContent{width:53%}
+ .welcome,.pagehead{margin:16px auto}
+ .welcome h1,.pagehead h1{font-size:23px}
+ nav button{font-size:11px;gap:1px;width:20%;padding:4px 0}
+ .period{min-height:98px}
+ .period strong{font-size:17px}
+ .periodBody{width:45%}
+ .rosary{width:210px;left:2%}
+ .dashboard .prayers{order:1}
+ .dashboard .reflection,.dashboard .route{order:2}
+ .tasbih-card{gap:12px}
+}
+@media(max-width:550px){
+ .hero{padding:17px;background-size:auto 78%;background-position:left -66px bottom;border-radius:21px}
+ .hero:before{background:linear-gradient(to left,#105449 13%,transparent 69%),linear-gradient(#105449 22%,transparent 54%)}
+ .heroContent{width:100%;max-width:none}
+ .hero h2{font-size:14px}
+ .hero h3{font-size:33px;margin-top:7px}
+ .hero .goal{position:absolute;left:15px;top:13px;min-height:33px}
+ .hero .meta{font-size:12px;gap:5px}
+ .hero .bar,.hero .progress{margin-inline:0;width:55%;font-size:12px}
+ .hero .progress{margin-top:11px}
+ .hero .primary{min-height:41px}
+ .shortcuts{gap:7px}
+ .shortcuts button{min-height:44px;border-radius:13px;font-size:12px}
+ .reading-block{gap:10px}
+ .dashboard .card{padding:14px}
+ .dashboard .tasbih-card{padding:20px}
+ .periodBody{width:49%;margin-right:5%}
+ .period strong{font-size:16px}
+ .period+.period{margin-top:10px}
+ .period .sub{font-size:12px}
+ .rosary{width:52%;left:-1%}
+ .prayerlist button{font-size:12px}
+}
+@media(max-width:380px){
+ .period strong{font-size:14px}
+ .periodBody{width:55%}
+ .dashboard .heading h2,.tasbih-card h2{font-size:15px}
+ .dashboard .link{font-size:12px}
+ .dashboard .card{padding:12px}
+ .date{gap:4px}
+ .hero{background-position:left -56px bottom;background-size:auto 66%}
+ .hero:before{background:linear-gradient(to left,#105449 13%,transparent 69%),linear-gradient(#105449 33%,transparent 60%)}
+}
+.afterLink{display:flex;min-height:40px;font-size:13px;font-weight:600;border-radius:12px;background:var(--tint);color:var(--green);margin-top:13px}

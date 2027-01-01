@@ -1,0 +1,111 @@
+.zikr .pagehead{max-width:none}
+.zikr-layout{display:grid;grid-template-columns:275px minmax(0,1fr);gap:22px;align-items:start}
+.zikr aside{padding:20px 15px}
+.zikr aside h2{font-size:17px;padding:0 10px 15px;border-bottom:1px solid var(--line)}
+.collections{display:grid;gap:3px;margin-top:10px}
+.collections button,dialog .collections button:not(.small){min-height:48px;text-align:right;justify-content:flex-start;gap:12px;padding:7px 12px;border-radius:12px;font-size:14px;margin:0;font-weight:550}
+.collections small{display:flex;margin-right:auto}
+.collections svg,.toolsRow svg{color:var(--green)}
+.collections button:hover,.choosePrayer button:hover,.beadGoals button:hover,.fontSizer button:hover,.position button:hover,.attribution button:hover,.result:hover{background:var(--tint)}
+.collections button:last-of-type{border-top:1px solid var(--line);margin-top:5px}
+.zikr .tabs{display:none}
+.counter{padding:22px 30px 0;--dock:0px}
+.counter-head .indexBtn{font-size:18px;font-weight:680;color:var(--green)}
+.toolsRow{gap:8px}
+.fontSizer{display:flex;align-items:center;border:1px solid var(--line);border-radius:14px;color:var(--green);font-size:17px;line-height:1}
+.fontSizer button,.position button,.attribution button{border:0;height:40px;min-width:40px;color:var(--green);border-radius:12px}
+.fontSizer span{margin-bottom:5px}
+.steps,.choosePrayer,.beadGoals{display:flex;gap:5px}
+.steps{padding-block:9px;flex-wrap:wrap}
+.steps button{height:5px;min-width:12px;flex:1;background:var(--line);border-radius:10px;justify-content:start;margin-block:10px;position:relative}
+.steps button:after{content:'';position:absolute;inset:-9px 0}
+.steps i{height:100%;border-radius:10px;background:var(--green)}
+.steps .here{background:color-mix(in srgb,var(--accent) 62%,var(--line))}
+.position{color:var(--muted);font-size:14px}
+.position strong{color:var(--green);font-weight:650}
+.position button{border:1px solid var(--line)}
+.passage{min-height:clamp(180px,30vh,330px);padding:16px 3%;display:grid;place-items:center}
+.counter .arabic{white-space:pre-line;text-wrap:balance;overflow-wrap:anywhere;line-height:2.05;margin:0}
+.attribution{display:flex;align-items:center;justify-content:center;gap:14px;padding-block:8px 18px}
+.attribution button[aria-pressed=true] svg{fill:var(--green)}
+.countDock{background:var(--panel);border-top:1px solid var(--line);padding:18px 0;position:sticky;bottom:var(--dock);box-shadow:0 -12px 12px -10px var(--panel);z-index:2}
+.countActions{justify-content:center;gap:clamp(10px,3vw,38px)}
+.countActions button:not(.disk){min-width:60px;min-height:56px;flex-direction:column;font-size:12px;gap:3px;color:var(--green);border-radius:14px}
+.counter .disk{border:0;width:min(64%,330px);height:65px;margin:0;flex-direction:row;border-radius:20px;justify-content:space-evenly;gap:0;font-weight:600}
+.disk span{display:flex;gap:8px;align-items:center}
+.disk strong{font-size:21px;min-width:36%;padding-right:5%;border-right:1px solid #ffffff52;line-height:1.35}
+.speeds{margin:9px 0 0}
+.choosePrayer{justify-content:center;margin-top:18px}
+.choosePrayer button,.beadGoals button{min-width:13%;border-radius:12px;font-size:14px;min-height:42px;padding:5px 12px}
+dialog:has(#results){width:min(540px,94%)}
+#results{overflow:auto;max-height:54dvh}
+#results .result{justify-content:space-between;border-bottom:1px solid var(--line);text-align:right;padding:10px;border-radius:9px;gap:10px;margin:0}
+.result span{min-width:0;overflow-wrap:anywhere}
+.result small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.result bdi{flex:none;color:var(--green);font-size:13px}
+#addPersonal textarea{font:24px/1.8 Amiri,serif}
+.beadPage{max-width:600px;margin:auto;text-align:center}
+.beadPanel{padding-block:28px}
+.beadPanel>.arabic{font-size:30px;line-height:1.8;font-weight:700;gap:20px}
+.beadPanel>.arabic svg{color:var(--green)}
+.beadGoals{margin:12px auto 22px;justify-content:center}
+.beadGoals button{min-width:66px}
+.beadGoals .active{font-weight:680}
+.dial{width:min(280px,65vw,39vh);min-width:200px;aspect-ratio:1;margin:15px auto;border-radius:50%;background:conic-gradient(var(--green) var(--progress),var(--line) 0);padding:7px;box-shadow:0 14px 26px #0445391a}
+.dial button{width:100%;height:100%;border-radius:50%;background:radial-gradient(ellipse at top,#1d7968,#06453e);border:7px solid var(--panel);color:white;flex-direction:column;user-select:none;gap:3px}
+.dial button strong{font-size:clamp(38px,6vh,58px);line-height:1.25}
+.dial button b{color:#ffdf9e;display:flex;align-items:center;gap:6px;margin-top:9px;font-weight:550;font-size:14px}
+.beadTools{justify-content:center;gap:30px;margin:20px auto;color:var(--green);font-size:14px}
+.beadTools button{min-height:40px}
+.beadFoot{border-top:1px solid var(--line);padding-top:20px;color:var(--muted)}
+.beadFoot strong{margin-right:7px;color:var(--green)}
+.beadPage>.link{margin:22px auto}
+.history>div{grid-template-columns:1.2fr repeat(5,1fr)}
+html:has(.focused) header,.focused .pagehead,.focused aside,.focused .tabs{display:none}
+.focused .zikr-layout{display:block}
+.focused .counter{--dock:0px;margin-top:max(16px,env(safe-area-inset-top))}
+.focused .passage{min-height:calc(100dvh - 375px)}
+@media(max-width:940px){
+ .zikr-layout{grid-template-columns:224px minmax(0,1fr);gap:14px}
+ .zikr aside{padding:12px 8px}
+ .counter{padding:16px 16px 0}
+}
+@media(max-width:780px){
+ .zikr-layout{display:block}
+ .zikr aside{display:none}
+ .zikr:not(.focused) .tabs{display:flex;gap:4px;margin-bottom:12px}
+ .zikr .tabs button{flex:1;padding:7px 2px;gap:6px;font-size:13px}
+ .counter{--dock:calc(59px + max(8px,env(safe-area-inset-bottom)));padding:14px 14px 0}
+ .counter-head .indexBtn{font-size:15px;gap:6px}
+ .position{font-size:13px;gap:4px}
+ .passage{padding:14px 0;min-height:clamp(180px,29dvh,270px)}
+ .attribution{gap:4px;padding-bottom:12px}
+ .steps{padding:5px 0;gap:3px}
+ .countDock{padding:12px 0}
+ .countActions{gap:6px}
+ .countActions button:not(.disk){min-width:51px}
+ .counter .disk{height:60px;font-size:14px;gap:4px;border-radius:16px}
+ .disk span{gap:4px}
+ .disk strong{font-size:17px;padding-right:3%}
+ .choosePrayer button,.beadGoals button{padding-inline:6px;font-size:13px;min-width:15%}
+ .beadPanel>.arabic{font-size:26px}
+ .toolsRow{gap:5px}
+ .fontSizer button{min-width:34px;height:36px}
+ .history{font-size:11px}
+}
+@media(max-width:400px){
+ .counter{padding-inline:10px}
+ .counter-head .indexBtn{font-size:14px}
+ .counter-head{gap:3px}
+ .disk span svg,.counter-head .indexBtn svg{display:none}
+ .position button{min-width:34px}
+ .zikr .pagehead .row{gap:5px}
+ .history{font-size:10px;padding-inline:5px}
+ .beadTools{font-size:12px;gap:15px}
+}
+@media(max-height:490px){.countDock{position:relative;bottom:auto}.passage{min-height:0}}
+.ayahNumber{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;position:relative;bottom:.18em;color:var(--green);font:550 .44em/1 'Alexandria Variable',sans-serif;min-width:1.7em;height:1.7em;border:1px solid var(--accent);border-radius:50%;padding:0 .24em;margin-inline:.16em}
+@media(min-width:355px) and (max-width:400px){.counter-head .indexBtn svg{display:block}}
+@media(max-width:360px){.counter-head .indexBtn{font-size:13px}.counter .disk{font-size:13px}.disk strong{font-size:15px}}
+@media(prefers-reduced-motion:reduce){.period:hover .landscape{transform:none}}
+.verseEnd{white-space:nowrap}

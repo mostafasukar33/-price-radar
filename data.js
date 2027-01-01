@@ -15,17 +15,8 @@ export const chapters = quran.map(({id,name,verses,total_verses,type})=>{
   return {name,type,total:total_verses,page:first}
 })
 export const verse = (s,a)=>quran[s-1].verses[a-1].text
-export const periods=['الصباح','المساء']
-export function adhkar(period){
- const morning=period===0
- return [
-  ...[112,113,114].map(s=>[3,quran[s-1].verses.map(v=>v.text).join(' ۝ '),'سورة '+quran[s-1].name+' · أبو داود 5082']),
-  [1,morning?'اللَّهُمَّ بِكَ أَصْبَحْنَا، وَبِكَ أَمْسَيْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ، وَإِلَيْكَ النُّشُورُ.':'اللَّهُمَّ بِكَ أَمْسَيْنَا، وَبِكَ أَصْبَحْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ، وَإِلَيْكَ الْمَصِيرُ.','الأدب المفرد 1199'],
-  [1,'اللَّهُمَّ أَنْتَ رَبِّي لَا إِلَهَ إِلَّا أَنْتَ، خَلَقْتَنِي وَأَنَا عَبْدُكَ، وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أَعُوذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، أَبُوءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وَأَبُوءُ لَكَ بِذَنْبِي، فَاغْفِرْ لِي، فَإِنَّهُ لَا يَغْفِرُ الذُّنُوبَ إِلَّا أَنْتَ.','سيّد الاستغفار · البخاري 6306'],
-  [3,'بِسْمِ اللَّهِ الَّذِي لَا يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلَا فِي السَّمَاءِ وَهُوَ السَّمِيعُ الْعَلِيمُ.','أبو داود 5088'],
-  [100,'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ.','مسلم 2692']
- ]
-}
+import {adhkar,completed} from './adhkar.js'
+export {adhkar,completed,periods} from './adhkar.js'
 export const reflections=[
  [94,5,'الشرح','إيه حاجة خفّفت عنك وسط صعوبة بتواجهها؟'],
  [2,152,'البقرة','إيه نعمة هتفتكر تشكر ربنا عليها النهارده؟'],
@@ -39,7 +30,6 @@ export const reflections=[
 export const pace=phrase=>Math.max(1.5,phrase.replace(/[^ء-ي]/g,'').length/11)
 export const dayKey=(date=new Date())=>[date.getFullYear(),date.getMonth()+1,date.getDate()].join('-')
 export const newDay=()=>({read:0,prayers:[],counts:[[],[]],events:[]})
-export const completed=(day,p)=>adhkar(p).filter(([limit],i)=>day.counts[p][i]===limit).length
 // Local nearest-neighbour classifier. Each saved session contributes one vote.
 export function suggest(history,day,goal,hour,p=hour>=15||hour<3?1:0){
  const available=[p,2].filter(x=>x===2?day.read<goal:completed(day,x)<adhkar(x).length)

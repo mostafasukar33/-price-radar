@@ -190,7 +190,7 @@ try{
  await tap('auto');await q.clock.runFor(420000)
  await q.waitForSelector('dialog[open]')
  let d=(await data()).days
- assert.deepEqual(d['2026-12-26'].counts[1],[3,3,3,1,1,3,100])
+ assert.deepEqual(d['2026-12-26'].counts[1],[3,3,3,1,1,3,100,1,1,1])
  assert.deepEqual(d['2026-12-26'].prayers,[4])
  assert.equal(d['2026-12-27'],undefined)
  // الفجر بيبدأ يوم جديد وأذكار الصباح
@@ -215,7 +215,7 @@ try{
  await q.evaluate(()=>localStorage.clear());await q.reload()
  await q.waitForSelector('.next');await tap('settings');await tap('backups');await q.setInputFiles('#restore',path)
  await q.waitForFunction(()=>JSON.parse(localStorage.getItem('rafiq.v1')).days['2026-12-26']?.prayers[0]===4)
- assert.deepEqual((await data()).days['2026-12-26'].counts[1],[3,3,3,1,1,3,100])
+ assert.deepEqual((await data()).days['2026-12-26'].counts[1],[3,3,3,1,1,3,100,1,1,1])
  // من غير نت خالص: المصحف بيفتح بالخط الأميري بدل صفحة فاضية
  await c.route('https://verses.quran.foundation/**',r=>r.abort())
  await c.route('**/madina/**',r=>r.abort())

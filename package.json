@@ -6,7 +6,7 @@
     "test": "node test.mjs",
     "build": "node prepare-madina.mjs && vite build && node portable.mjs",
     "dev": "vite",
-    "check": "npm test && npm run build && node check.mjs && node check-reader.mjs",
+    "check": "npm test && npm run build && node check.mjs && node check-reader.mjs && node check-adhkar.mjs",
     "test:push": "npm run build && node test-push.mjs",
     "deploy": "npm test && npm run build && wrangler deploy"
   },
